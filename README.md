@@ -159,6 +159,20 @@ online, and a rebuild without new build tools works offline.
 </details>
 
 <details>
+<summary><b>🗑️ Uninstalling</b></summary>
+<br>
+
+| | 🪟 Windows | 🐧 Linux (beta) |
+|---|---|---|
+| **Keep your saves** | copy `source\dist\SSX\userdata` out of the SSX folder first | they stay in `~/.local/share/ssx` until you delete it |
+| **Remove the port** | delete the SSX folder and the `SSX` shortcut on your desktop | delete `~/SSX-PC` and `~/.local/share/applications/ssx-recomp.desktop` |
+| **Build tools (optional)** | **Settings → Apps → Installed apps**: Visual Studio Build Tools 2022, LLVM, CMake; Ninja with `winget uninstall Ninja-build.Ninja` | your package manager |
+
+The build tools stay unless you remove them, since other programs can use them too.
+
+</details>
+
+<details>
 <summary><b>💿 Supported disc</b></summary>
 <br>
 
@@ -396,6 +410,27 @@ a terminal, the Linux installer installs missing build tools through the desktop
 (pkexec) instead of sudo.
 
 </details>
+
+## 🔏 Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
+[SignPath Foundation](https://signpath.org). *(Applied for: releases are signed once the project is
+approved.)*
+
+| Role | Who |
+|---|---|
+| Committers and reviewers | [AmarilloNL](https://github.com/AmarilloNL) |
+| Approvers | [AmarilloNL](https://github.com/AmarilloNL) |
+
+`ssx-recomp.exe` is built from this repository's source by the
+[Release build](.github/workflows/release.yml) workflow on GitHub's own machines, and every release
+is approved by hand before it is signed.
+
+**Privacy policy:** this program will not transfer any information to other networked systems
+unless specifically requested by the user or the person installing or operating it. Installing
+downloads the build tools from their publishers (Visual Studio Build Tools, LLVM, CMake, Ninja) and
+the ReXGlue SDK and ReGPU packages from GitHub releases; **Check for updates** asks GitHub for the
+latest release. Playing never goes online.
 
 ## 🙏 Credits
 
