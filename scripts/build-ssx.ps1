@@ -377,7 +377,15 @@ function Invoke-VsInstaller([string]$Verb, [string]$Path) {
     Write-Host "  installing Visual Studio C++ build tools ($Verb of $Path)."
     Write-Host "  Windows will ask for administrator permission; please allow it." -ForegroundColor Yellow
     $a = "$Verb --installPath `"$Path`" --quiet --norestart" + $(if ($Verb -eq 'modify') { " $vsComponents" } else { '' })
-    try { Start-Process $vsInstaller -ArgumentList $a -Verb RunAs -Wait } catch { Write-Host "  $_" }
+    Start-VsSetup $vsInstaller $a
+}
+# Runs one of Visual Studio's installers as administrator and logs its exit code (0 = done, 3010 =
+# done after a restart): without it a failed install leaves no reason in this log (issue #32).
+function Start-VsSetup([string]$Exe, [string]$Arguments) {
+    try {
+        $proc = Start-Process $Exe -ArgumentList $Arguments -Verb RunAs -Wait -PassThru
+        Write-Host "  $(Split-Path $Exe -Leaf) exited with code $($proc.ExitCode)."
+    } catch { Write-Host "  $_" }
 }
 if (-not (Test-Msvc)) {
     $oldVs = if (Test-Path $vswhere) { & $vswhere -products * -requires $vsReq -latest -property installationPath }
@@ -402,12 +410,12 @@ if (-not (Test-Msvc)) {
     $vsArgs = "--quiet --wait --norestart $vsComponents"
     if ($hasWinget) {
         winget install --id Microsoft.VisualStudio.2022.BuildTools -e --accept-source-agreements --accept-package-agreements --override $vsArgs
+        Write-Host "  winget exited with code $LASTEXITCODE."
     }
     if (-not (Test-Msvc)) {
-        try { Start-Process (Get-Download 'https://aka.ms/vs/17/release/vs_BuildTools.exe') -ArgumentList $vsArgs -Verb RunAs -Wait }
-        catch { Write-Host "  $_" }
+        Start-VsSetup (Get-Download 'https://aka.ms/vs/17/release/vs_BuildTools.exe') $vsArgs
     }
-    if (-not (Test-Msvc)) { Fail "Installing the Visual Studio $vsMin Build Tools failed. Windows may have asked for administrator permission: allow it, or install or update them yourself (Visual Studio Installer, Update)." 30 }
+    if (-not (Test-Msvc)) { Fail "Installing the Visual Studio $vsMin Build Tools failed. Windows may have asked for administrator permission: allow it, or install or update them yourself (Visual Studio Installer, Update). Visual Studio's own logs are the dd_*.log files in $env:TEMP." 30 }
 } else { Write-Host "  Visual Studio C++ build tools: found" }
 # Use the C++ headers and libraries of that installation. Left alone, clang picks a Visual
 # Studio installation by itself (the newest), which may lack them: "could not open
