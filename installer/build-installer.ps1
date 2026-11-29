@@ -21,7 +21,10 @@ if (-not $PackageOnly) {
     if ($LASTEXITCODE) { throw "git archive failed" }
     Set-Content $id $sha -Encoding ascii -NoNewline
 
-    & $csc /nologo /target:winexe /optimize+ "/out:$here\ssx-recomp.exe" "/win32icon:$here\ssx.ico" `
+    # x64 (the game is x64 only), its own manifest and a strong name: plain AnyCPU builds without them
+    # are what antivirus machine-learning flags most (tested on VirusTotal).
+    & $csc /nologo /target:winexe /optimize+ /platform:x64 "/out:$here\ssx-recomp.exe" "/win32icon:$here\ssx.ico" `
+        "/win32manifest:$here\app.manifest" "/keyfile:$here\setup.snk" `
         /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll `
         /r:System.IO.Compression.FileSystem.dll "/resource:$zip,source.zip" "/resource:$id,source-id.txt" `
         "$here\SSXInstaller.cs"
