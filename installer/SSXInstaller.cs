@@ -1470,6 +1470,7 @@ class InstallerForm : Form {
   [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
   // Dark scroll bars for the log (Windows 10 1809 and later; older ones keep the light ones).
   [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] static extern int SetWindowTheme(IntPtr hwnd, string app, string idList);
+  [DllImport("kernel32.dll")] static extern uint GetOEMCP();
 
   // No title bar, but still a window Windows can minimize from the taskbar, with a shadow.
   protected override CreateParams CreateParams {
@@ -2152,8 +2153,10 @@ class InstallerForm : Form {
     info.RedirectStandardOutput = true;
     info.RedirectStandardError = true;
     // PowerShell writes redirected output in the console (OEM) code page; non-English
-    // Windows messages are garbled when read as the ANSI default.
-    var oem = Encoding.GetEncoding(System.Globalization.CultureInfo.CurrentCulture.TextInfo.OEMCodePage);
+    // Windows messages are garbled when read as the ANSI default. That code page is the system
+    // locale's: the regional format's can be 1, no code page at all, for formats like English
+    // (Germany) (issue #33).
+    var oem = Encoding.GetEncoding((int)GetOEMCP());
     info.StandardOutputEncoding = oem;
     info.StandardErrorEncoding = oem;
     info.WorkingDirectory = source;
