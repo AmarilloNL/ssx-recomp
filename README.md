@@ -47,6 +47,7 @@ graphics run on Direct3D 12, and on Linux through Vulkan.
 
 | Feature | What it does | Where |
 |---|---|---|
+| 🌍 **Five languages** | English, French, German, Spanish or Italian | F1 → Display, or the Language tile in `ssx-recomp.exe` |
 | ⚡ **Up to 300 fps** | 30 to 300 fps or your monitor's rate, at real-time game speed | F1 → Display |
 | 🖥️ **Up to 4K** | draws at your screen's resolution, from 720p to 4K | F1 → Graphics |
 | 🧊 **Far less stutter** | prepares the game's shaders on the first start | automatic |

@@ -91,6 +91,13 @@ const Choice kRenderSizes[] = {{"Original  1120 x 584", "original"}, {"High  120
 const Choice kAntiAliasing[] = {{"Off", "none"}, {"FXAA", "fxaa"}, {"FXAA  (strong)", "fxaa_extreme"}};
 const Choice kAniso[] = {{"Game default", "-1"}, {"Off", "0"}, {"2x", "2"},
                          {"4x", "3"},            {"8x", "4"},  {"16x", "5"}};
+// The disc's languages, as the console's language setting (XCONFIG_USER_LANGUAGE) numbers them.
+// Each in its own language (UTF-8: the source isn't compiled as UTF-8).
+const Choice kLanguages[] = {{"English", "1"},
+                             {"Fran\xC3\xA7" "ais", "4"},
+                             {"Deutsch", "3"},
+                             {"Espa\xC3\xB1" "ol", "5"},
+                             {"Italiano", "6"}};
 const Choice kTrickyCheats[] = {{"Normal", "0"}, {"Always Tricky", "1"}, {"Always Super Tricky", "2"}, {"Never", "3"}};
 
 struct Bind {
@@ -375,12 +382,13 @@ void SsxSettingsDialog::Open(const std::string& tab) {
 void SsxSettingsDialog::Set(const char* cvar, const std::string& value) {
   rex::cvar::SetFlagByName(cvar, value);
   SsxSaveConfig(config_path_);
-  // Keyboard support is created with the input system at startup.
+  // Keyboard support is created with the input system at startup; the game reads its language
+  // once, at startup, too.
   const auto* info = rex::cvar::GetFlagInfo(cvar);
   // (ReGPU switches VSync at once; the standard renderer makes its swap chain at startup only.)
   bool live = std::string_view(cvar) == "ssx_vsync" && SsxUsingReGpu();
   if ((info && info->lifecycle != rex::cvar::Lifecycle::kHotReload && !live) ||
-      std::string_view(cvar) == "mnk_mode") {
+      std::string_view(cvar) == "mnk_mode" || std::string_view(cvar) == "user_language") {
     restart_needed_ = true;
   }
 }
@@ -596,6 +604,12 @@ void SsxSettingsDialog::DrawBinds() {
 }
 
 void SsxSettingsDialog::DrawDisplayTab() {
+  if (BeginCard("LANGUAGE")) {
+    Row("Language", "The game's menus and text. Applies after a restart.");
+    Combo("##language", "user_language", kLanguages, std::size(kLanguages));
+    ImGui::EndTable();
+  }
+  EndCard();
   if (BeginCard("FRAME RATE")) {
     // 3x has its own choices (and setting), see DrawScaleWarning.
     int scale = std::atoi(rex::cvar::GetFlagByName("resolution_scale").c_str());

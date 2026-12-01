@@ -505,6 +505,32 @@ static class Install {
     }
   }
 
+  // The disc's languages and their number in the game's user_language setting (the console's).
+  public static readonly string[] LanguageNames = { "English", "Fran\u00e7ais", "Deutsch", "Espa\u00f1ol", "Italiano" };
+  public static readonly int[] LanguageIds = { 1, 4, 3, 5, 6 };
+
+  // The game's language (user_language in ssx.toml), English when it isn't set.
+  public static int LanguageOf(string folder) {
+    try {
+      string toml = Path.Combine(GameDir(folder), "ssx.toml");
+      if (File.Exists(toml))
+        foreach (string line in File.ReadAllLines(toml)) {
+          Match m = Regex.Match(line, @"^\s*user_language\s*=\s*(\d+)\s*$");
+          if (m.Success) return int.Parse(m.Groups[1].Value);
+        }
+    } catch (Exception) { }
+    return 1;
+  }
+
+  // Sets it for the next start (the game reads it at startup; F1 changes it too).
+  public static void SetLanguage(string folder, int id) {
+    string toml = Path.Combine(GameDir(folder), "ssx.toml");
+    var lines = new List<string>(File.Exists(toml) ? File.ReadAllLines(toml) : new string[0]);
+    lines.RemoveAll(l => Regex.IsMatch(l, @"^\s*user_language\s*="));
+    if (id != 1) lines.Add("user_language = " + id);  // English is the game's default: the game leaves it out too
+    File.WriteAllLines(toml, lines.ToArray());
+  }
+
   // The game's settings point at the copy it was built from: the setup suggests it again when
   // updating. Null if there is none.
   public static string IsoOf(string folder) {
@@ -703,6 +729,11 @@ static class Glyph {
             float dx = (float)Math.Cos(a) * s * .38f, dy = (float)Math.Sin(a) * s * .38f;
             g.DrawLine(pen, x + s * .5f - dx, y + s * .5f - dy, x + s * .5f + dx, y + s * .5f + dy);
           }
+          break;
+        case "globe":
+          g.DrawEllipse(pen, x + s * .12f, y + s * .12f, s * .76f, s * .76f);
+          g.DrawEllipse(pen, x + s * .34f, y + s * .12f, s * .32f, s * .76f);
+          g.DrawLine(pen, P(.12f, .5f), P(.88f, .5f));
           break;
         case "peak":
           g.DrawLines(pen, new[] { P(.08f, .82f), P(.38f, .26f), P(.56f, .56f), P(.68f, .4f), P(.92f, .82f), P(.08f, .82f) });
@@ -1089,6 +1120,20 @@ class CardPanel : Panel {
   void DrawGlyph(Graphics g, RectangleF r) { global::Glyph.Draw(g, Glyph, r, Tone); }
 }
 
+// The theme's colours for a drop-down menu (the Language tile's).
+class MenuColors : ProfessionalColorTable {
+  public override Color ToolStripDropDownBackground { get { return Th.Surface2; } }
+  public override Color MenuBorder { get { return Th.Border; } }
+  public override Color MenuItemBorder { get { return Th.Accent; } }
+  public override Color MenuItemSelected { get { return Th.Surface3; } }
+  public override Color CheckBackground { get { return Th.Accent; } }
+  public override Color CheckSelectedBackground { get { return Th.AccentHover; } }
+  public override Color CheckPressedBackground { get { return Th.AccentHover; } }
+  public override Color ImageMarginGradientBegin { get { return Th.Surface2; } }
+  public override Color ImageMarginGradientMiddle { get { return Th.Surface2; } }
+  public override Color ImageMarginGradientEnd { get { return Th.Surface2; } }
+}
+
 // A square button with an icon, a name and a state line (the overview's shortcuts).
 class ShortcutTile : Painted {
   public string Glyph = "", Label = "", State = "";
@@ -1414,6 +1459,7 @@ class InstallerForm : Form {
   readonly Tile dlcTile = new Tile { Glyph = "dlc", Label = "DLC" };
   readonly Tile storageTile = new Tile { Glyph = "drive", Label = "Storage" };
   readonly Tile folderTile = new Tile { Glyph = "folder", Label = "SSX folder" };
+  readonly Tile languageTile = new Tile { Glyph = "globe", Label = "Language", Sub = "Click to change", Cursor = Cursors.Hand };
   readonly ShortcutTile shortcutTile = new ShortcutTile { Glyph = "desktop", Label = "Desktop shortcut" };
 
   // The status line in the bottom bar.
@@ -1679,12 +1725,13 @@ class InstallerForm : Form {
     playHero.Bounds = new Rectangle(x, Th.D(4), w, Th.D(206));
     p.Controls.Add(playHero);
 
-    int ty = playHero.Bottom + gap, tw = (w - 3 * gap) / 4, th = Th.D(74);
-    Tile[] tiles = { gameTile, dlcTile, storageTile, folderTile };
-    for (int i = 0; i < tiles.Length; i++) {
-      tiles[i].Bounds = new Rectangle(x + i * (tw + gap), ty, i == 3 ? w - 3 * (tw + gap) : tw, th);
+    Tile[] tiles = { gameTile, dlcTile, storageTile, folderTile, languageTile };
+    int n = tiles.Length, ty = playHero.Bottom + gap, tw = (w - (n - 1) * gap) / n, th = Th.D(74);
+    for (int i = 0; i < n; i++) {
+      tiles[i].Bounds = new Rectangle(x + i * (tw + gap), ty, i == n - 1 ? w - (n - 1) * (tw + gap) : tw, th);
       p.Controls.Add(tiles[i]);
     }
+    languageTile.Click += delegate { ShowLanguageMenu(); };
 
     int cy = ty + th + gap, ch = p.Height - cy - Th.D(10), sw = Th.D(372);
     var tips = new CardPanel {
@@ -1708,6 +1755,29 @@ class InstallerForm : Form {
     ShowShortcutState();
   }
 
+  // The Language tile's list: picking one sets it for the game's next start.
+  void ShowLanguageMenu() {
+    var menu = new ContextMenuStrip { Renderer = new ToolStripProfessionalRenderer(new MenuColors()),
+                                      BackColor = Th.Surface2, ForeColor = Th.Text, Font = Th.Semi(10f), ShowImageMargin = false,
+                                      ShowCheckMargin = true };
+    int current = Install.LanguageOf(folder);
+    for (int i = 0; i < Install.LanguageIds.Length; i++) {
+      int id = Install.LanguageIds[i];
+      var item = new ToolStripMenuItem(Install.LanguageNames[i]) { Checked = id == current, ForeColor = Th.Text };
+      item.Click += delegate {
+        try {
+          Install.SetLanguage(folder, id);
+        } catch (Exception ex) {
+          doneSub.Text = "Couldn't change the language: " + ex.Message;
+        }
+        RefreshOverview();
+      };
+      menu.Items.Add(item);
+    }
+    menu.Closed += delegate { BeginInvoke((Action)menu.Dispose); };
+    menu.Show(languageTile, new Point(0, languageTile.Height));
+  }
+
   void ShowShortcutState() {
     shortcutTile.State = shortcutCheck.Checked ? "On" : "Off";
     shortcutTile.StateColor = shortcutCheck.Checked ? Th.Good : Th.Faint;
@@ -1724,7 +1794,7 @@ class InstallerForm : Form {
     bool update = added.Remove("Title update");
     gameTile.Value = update ? "Title update" : "Disc version";
     gameTile.Sub = update ? "Rider levels up to 15" : "SSX (USA), 4541096D";
-    dlcTile.Value = added.Count == 0 ? "None added" : added.Count + (added.Count == 1 ? " pack" : " packs");
+    dlcTile.Value = added.Count == 0 ? "None" : added.Count + (added.Count == 1 ? " pack" : " packs");
     dlcTile.Sub = added.Count == 0 ? "Add them under Install / Manage" : string.Join(", ", added.ToArray());
     try {
       var drive = new DriveInfo(Path.GetPathRoot(folder));
@@ -1737,7 +1807,9 @@ class InstallerForm : Form {
     string name = Path.GetFileName(folder.TrimEnd('\\'));
     folderTile.Value = name.Length > 0 ? name : folder;
     folderTile.Sub = folder;
-    foreach (Control c in new Control[] { playHero, gameTile, dlcTile, storageTile, folderTile }) c.Invalidate();
+    int language = Array.IndexOf(Install.LanguageIds, Install.LanguageOf(folder));
+    languageTile.Value = language >= 0 ? Install.LanguageNames[language] : "Other";
+    foreach (Control c in new Control[] { playHero, gameTile, dlcTile, storageTile, folderTile, languageTile }) c.Invalidate();
   }
 
   // ---- Updates ----------------------------------------------------------------------------
