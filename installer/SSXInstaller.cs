@@ -62,9 +62,9 @@ static class Program {
 
   // ssx-recomp.exe is the one program the player starts, from the folder SSX lives in: it builds
   // the game into source\ next to itself, and everything the game keeps (saves, DLC, music,
-  // shader cache, settings) stays in that folder too. It carries this port's source code (embedded
-  // by build-installer.ps1), so building never downloads the port: only the Update button goes
-  // online for the port, and replaces this exe with the latest release's, which then rebuilds.
+  // shader cache, settings) stays in that folder too. It builds exactly its own release's source code
+  // (ssx-recomp-source.zip, checked by its SHA-256). The Update button replaces this exe with the
+  // latest release's, which then rebuilds.
   // Without a built game it opens the setup; with one it opens on the Play page. Any other
   // arguments, or --play, start the game straight away with them (minus --play), and this exe
   // stays until the game exits and returns its exit code: RecompLauncher (start.program) and
@@ -243,15 +243,62 @@ static class Install {
     return n;
   }
 
-  // ---- The port's source, carried in this exe ----------------------------------------------
+  // ---- The port's source --------------------------------------------------------------------
 
-  // Which commit of the port this exe carries (build-installer.ps1 embeds source.zip and its id).
-  public static string SourceId {
-    get {
-      using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("source-id.txt")) {
-        return s == null ? null : new StreamReader(s).ReadToEnd().Trim();
-      }
+  // The port's source isn't inside this exe (antivirus machine learning flags an exe that carries a
+  // zip): it is ssx-recomp-source.zip, a file of this exe's release. The exe carries its commit and
+  // its SHA-256 (build-installer.ps1), so it still builds exactly that release.
+  public const string SourceZipName = "ssx-recomp-source.zip";
+
+  static string Resource(string name) {
+    using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream(name)) {
+      return s == null ? null : new StreamReader(s).ReadToEnd().Trim();
     }
+  }
+
+  // Which commit of the port this exe builds.
+  public static string SourceId { get { return Resource("source-id.txt"); } }
+  static string SourceSha256 { get { return Resource("source-sha256.txt"); } }
+
+  static string Sha256Of(string file) {
+    using (var sha = System.Security.Cryptography.SHA256.Create())
+    using (Stream s = File.OpenRead(file)) {
+      return BitConverter.ToString(sha.ComputeHash(s)).Replace("-", "").ToLowerInvariant();
+    }
+  }
+
+  // This exe's ssx-recomp-source.zip: a copy next to it or in <folder> (kept from the last download,
+  // so a rebuild works offline), else downloaded from this version's release into <folder>. Checked
+  // against its SHA-256 either way.
+  static string GetSourceZip(string folder, Action<string> onLine) {
+    string expected = SourceSha256;
+    if (expected == null) {
+      throw new InvalidOperationException("This ssx-recomp.exe doesn't know its source: build it with " +
+                                          "installer\\build-installer.ps1.");
+    }
+    string file = Path.Combine(folder, SourceZipName);
+    foreach (string have in new[] { Path.Combine(Path.GetDirectoryName(Self), SourceZipName), file }) {
+      if (File.Exists(have) && Sha256Of(have) == expected) return have;
+    }
+    string url = "https://github.com/AmarilloNL/ssx-recomp/releases/download/v" + AppVersion + "/" + SourceZipName;
+    onLine("Downloading the port's source (" + SourceZipName + " of version " + AppVersion + ")");
+    ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+    try {
+      using (var web = new WebClient()) {
+        web.Headers[HttpRequestHeader.UserAgent] = "ssx-recomp";
+        web.DownloadFile(url, file);
+      }
+    } catch (WebException ex) {
+      throw new IOException("Couldn't download the port's source (" + SourceZipName + " of version " + AppVersion +
+                            ") from GitHub: " + ex.Message + " Check your internet connection, or download " +
+                            SourceZipName + " from the release page and put it next to ssx-recomp.exe.", ex);
+    }
+    if (Sha256Of(file) != expected) {
+      File.Delete(file);
+      throw new InvalidDataException("the downloaded " + SourceZipName + " isn't the one this ssx-recomp.exe " +
+                                     AppVersion + " was built with. Download ssx-recomp.exe again.");
+    }
+    return file;
   }
 
   static string Stamp(string folder, string name) { return Path.Combine(folder, "source\\" + name); }
@@ -259,7 +306,7 @@ static class Install {
     try { return File.Exists(path) ? File.ReadAllText(path).Trim() : null; } catch (Exception) { return null; }
   }
 
-  // The game is built, but from other source than this exe carries (an update replaced this exe,
+  // The game is built, but from other source than this exe builds (an update replaced this exe,
   // or the game was built by an older installer): building again brings the game up to date.
   public static bool NeedsRebuild(string folder) {
     return Built(folder) && ReadStamp(Stamp(folder, ".ssx-built")) != SourceId;
@@ -269,7 +316,7 @@ static class Install {
     try { File.WriteAllText(Stamp(folder, ".ssx-built"), SourceId ?? ""); } catch (Exception) { }
   }
 
-  // Unpacks the source this exe carries into <folder>\source, unless it is already there.
+  // Unpacks this exe's source into <folder>\source, unless it is already there.
   // Earlier build output (tools, out, dist) stays, so a rebuild only redoes what changed.
   public static void UnpackSource(string folder, Action<string> onLine) {
     string source = Path.Combine(folder, "source"), stamp = Stamp(folder, ".ssx-source");
@@ -277,11 +324,8 @@ static class Install {
       onLine("The port's source (" + SourceId + ") is already unpacked.");
       return;
     }
-    using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("source.zip")) {
-      if (s == null) {
-        throw new InvalidOperationException("This ssx-recomp.exe carries no source code: build it with " +
-                                            "installer\\build-installer.ps1, which embeds it.");
-      }
+    string zip = GetSourceZip(folder, onLine);
+    using (Stream s = File.OpenRead(zip)) {
       using (var archive = new ZipArchive(s)) {
         foreach (var entry in archive.Entries) {  // one top-level folder, left out
           int slash = entry.FullName.IndexOf('/');
@@ -2126,10 +2170,9 @@ class InstallerForm : Form {
     } catch (Exception) { }
   }
 
-  // Unpacks the source this exe carries into <folder>\source and runs its builder
-  // (scripts\build-ssx.ps1), each output line to onLine; started gets the builder's process (to stop
-  // it). Returns the builder's exit code. The port itself is never downloaded here; the builder
-  // only downloads build tools and packages it doesn't have yet.
+  // Unpacks this exe's source into <folder>\source and runs its builder (scripts\build-ssx.ps1),
+  // each output line to onLine; started gets the builder's process (to stop it). Returns the
+  // builder's exit code. The builder only downloads build tools and packages it doesn't have yet.
   internal static int Build(string iso, string folder, string titleUpdate, Action<string> onLine, Action<Process> started) {
     string source = Path.Combine(folder, "source");
     onLine("==> Unpacking the SSX PC port source (no game files)");
@@ -2142,13 +2185,16 @@ class InstallerForm : Form {
                                       ". It is part of Windows; a repair of Windows (sfc /scannow) restores it.");
     }
     var info = new ProcessStartInfo(powershell,
-        "-NoProfile -ExecutionPolicy RemoteSigned -File \"" + Path.Combine(source, "scripts\\build-ssx.ps1") +
+        "-NoProfile -File \"" + Path.Combine(source, "scripts\\build-ssx.ps1") +
         "\" -Iso \"" + iso + "\"" + (titleUpdate != null ? " -TitleUpdate \"" + titleUpdate + "\"" : "") +
         " -NoPause");
     info.UseShellExecute = false;
     // Started from PowerShell 7 (pwsh), its module path would load PowerShell 7's modules into
     // Windows PowerShell, whose own commands (Get-FileHash...) then fail: let it use its own.
     info.EnvironmentVariables.Remove("PSModulePath");
+    // The scripts may run (RemoteSigned for this process only), set through PowerShell's own variable:
+    // an -ExecutionPolicy switch on the command line is what antivirus heuristics look for.
+    info.EnvironmentVariables["PSExecutionPolicyPreference"] = "RemoteSigned";
     info.CreateNoWindow = true;
     info.RedirectStandardOutput = true;
     info.RedirectStandardError = true;

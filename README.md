@@ -124,7 +124,8 @@ it builds the game for you.
 <summary><b>🔍 What the Windows setup does</b></summary>
 <br>
 
-1. **Unpacks** the port's source code, which `ssx-recomp.exe` carries, into `source`.
+1. **Unpacks** the port's source code into `source`: `ssx-recomp-source.zip` from the same release,
+   downloaded and checked against the fingerprint `ssx-recomp.exe` carries.
 2. **Checks** that your ISO is the supported release.
 3. **Installs** the missing build tools: CMake, Ninja, LLVM and the Visual Studio Build Tools.
    Windows asks for permission for LLVM and Visual Studio.

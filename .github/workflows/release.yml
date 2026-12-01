@@ -59,6 +59,7 @@ jobs:
           path: |
             installer/ssx-recomp.exe
             installer/ssx-recomp-v*-Windows-x64.zip
+            installer/ssx-recomp-source.zip
             installer/ssx-linux-installer.sh
 
       - name: Draft the release
@@ -69,4 +70,4 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" \
             --notes "Built by the Release build workflow from $GITHUB_REF_NAME ($GITHUB_SHA)." \
-            installer/ssx-recomp.exe installer/ssx-recomp-v*-Windows-x64.zip installer/ssx-linux-installer.sh
+            installer/ssx-recomp.exe installer/ssx-recomp-source.zip installer/ssx-recomp-v*-Windows-x64.zip installer/ssx-linux-installer.sh
