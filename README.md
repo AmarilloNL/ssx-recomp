@@ -104,11 +104,22 @@ it builds the game for you.
 3. **Install:** it installs the missing build tools (it asks for your password) and builds the game.
 4. **Play:** when it says **DONE**, start **SSX** from your app menu.
 
+<a id="steam-deck"></a>
+
+#### 🎮 Steam Deck (SteamOS 3.5 or newer, untested on a real Deck)
+
+1. **Desktop Mode:** download `ssx-linux-installer.sh` and put your ISO somewhere on the Deck or SD card.
+2. **Run** `bash ~/Downloads/ssx-linux-installer.sh` in **Konsole** and pick your ISO. SteamOS's
+   system is read-only, so the game is built inside a container. No password is needed and
+   SteamOS isn't changed. Keep the Deck plugged in: the first build takes about an hour.
+3. **Add to Steam:** in the app menu, right-click **SSX → Add to Steam**. Then play it from
+   Game Mode. **View + Menu** opens the settings.
+
 ### 📋 Requirements
 
 | | 🪟 Windows | 🐧 Linux (beta) |
 |---|---|---|
-| **System** | Windows 10 or 11, 64-bit | tested on CachyOS; Debian, Ubuntu and Fedora untested |
+| **System** | Windows 10 or 11, 64-bit | tested on CachyOS; SteamOS (Steam Deck), Debian, Ubuntu and Fedora untested |
 | **Processor** | 4 cores or more; 2-core laptop chips manage about 20 fps | 4 cores or more |
 | **Graphics** | DirectX 12; a GTX 1050 or faster for 60 fps at 720p–1080p | a GTX 1050 or faster, with Vulkan drivers |
 | **Free space** | about 10 GB | about 15 GB |
@@ -168,7 +179,7 @@ online, and a rebuild without new build tools works offline.
 |---|---|---|
 | **Keep your saves** | copy `source\dist\SSX\userdata` out of the SSX folder first | they stay in `~/.local/share/ssx` until you delete it |
 | **Remove the port** | delete the SSX folder and the `SSX` shortcut on your desktop | delete `~/SSX-PC` and `~/.local/share/applications/ssx-recomp.desktop` |
-| **Build tools (optional)** | **Settings → Apps → Installed apps**: Visual Studio Build Tools 2022, LLVM, CMake; Ninja with `winget uninstall Ninja-build.Ninja` | your package manager |
+| **Build tools (optional)** | **Settings → Apps → Installed apps**: Visual Studio Build Tools 2022, LLVM, CMake; Ninja with `winget uninstall Ninja-build.Ninja` | your package manager; on SteamOS the build container: `podman rmi $(podman images -q ssx-build)` |
 
 The build tools stay unless you remove them, since other programs can use them too.
 

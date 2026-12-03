@@ -14,11 +14,15 @@
 #     (a portable.txt there; later builds keep it).
 # Without a terminal (a launcher running it), missing build tools are installed through the desktop's
 # password prompt (pkexec) instead of sudo.
+# On SteamOS (Steam Deck) the system is read-only, so the build runs in a container (podman, part of
+# SteamOS 3.5 and newer) that has the build tools; only the game itself lands outside it.
+# SSX_CONTAINER=1 does the same on any Linux.
 set -uo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 log="$root/build-ssx-linux.log"
-exec > >(tee "$log") 2>&1
+# (In the container the script outside keeps the log.)
+[ -n "${SSX_IN_CONTAINER:-}" ] || exec > >(tee "$log") 2>&1
 
 # The recompilation config (function addresses, patches) matches exactly this default.xex:
 # SSX (USA) for Xbox 360, title 4541096D, media ID 55ABAB6C, version 0.0.0.2.
@@ -74,6 +78,114 @@ echo "  This builder does not download any game code or data."
 echo "  It needs about 15 GB of free space during the build, an internet connection,"
 echo "  and 20-60 minutes the first time."
 
+dist="$root/dist/SSX"
+pick_iso() {
+  if [ -z "$iso" ]; then
+    if command -v kdialog >/dev/null; then
+      iso=$(kdialog --title 'Select your own SSX (Xbox 360) disc image' --getopenfilename "$HOME" '*.iso|Xbox 360 disc image' 2>/dev/null)
+    elif command -v zenity >/dev/null; then
+      iso=$(zenity --file-selection --title='Select your own SSX (Xbox 360) disc image' --file-filter='Xbox 360 disc image | *.iso' 2>/dev/null)
+    fi
+    [ -n "$iso" ] || fail "No ISO selected. Run it as: $0 --iso /path/to/SSX.iso"
+  fi
+  iso=$(realpath "$iso" 2>/dev/null) && [ -f "$iso" ] || fail "ISO not found: $iso"
+  echo "Using $iso"
+}
+
+# What happens after the build, outside the container: settings, app menu entry, shader collection.
+finish() {
+# Point the game at the ISO so the first start needs no questions.
+if [ ! -f "$dist/ssx.toml" ]; then
+  printf '# SSX settings - written by the game. Edit in-game with F1.\ngame_data_root = "%s"\n' \
+    "$(printf '%s' "$iso" | sed 's/\\/\\\\/g; s/"/\\"/g')" > "$dist/ssx.toml"
+fi
+if [ -n "$portable" ] && [ ! -f "$dist/portable.txt" ]; then
+  printf '%s\n' 'Saves, DLC and music are kept in the userdata folder here instead of ~/.local/share/ssx.' \
+    'Delete this file to use ~/.local/share/ssx again.' > "$dist/portable.txt"
+fi
+# Start menu entry (not with --no-menu: a launcher's install leaves the player's own entry alone).
+if [ -z "$no_menu" ]; then
+  apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+  mkdir -p "$apps"
+  cat > "$apps/ssx-recomp.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=SSX
+Comment=SSX (2012) PC port
+Exec="$dist/ssx"
+Path=$dist
+Icon=$dist/ssx.ico
+Categories=Game;
+EOF
+fi
+
+# SSX's shaders for ReGPU's first-boot compile (issue #17): the game starts once, loads all its effects,
+# writes static-shaders.bin beside ssx and quits (about 15 s). Without the file ReGPU compiles each shader
+# the first time it is drawn, as before, so a failure here (no display, for one) only warns.
+if [ -f "$dist/librexgpu-regpu.so" ]; then
+  step "Collecting the game's shaders for the renderer"
+  rm -f "$dist/static-shaders.bin"
+  collect=0
+  # With the standard renderer: under ReGPU on Linux the collection run stops drawing after its first frame,
+  # so the game never gets to the menus whose shaders it collects too. (The shaders come from the game's
+  # memory either way, and a renderer given on the command line isn't saved in ssx.toml.)
+  (cd "$dist" && timeout 120 ./ssx --ssx_collect_shaders=true --ssx_renderer=standard --audio_mute --fullscreen=false >/dev/null 2>&1) || collect=$?
+  # Stopped here after 2 minutes: not a failed renderer start, so its start marker goes (a crash keeps it).
+  if [ "$collect" = 124 ]; then rm -f "$dist/regpu-starting.flag"; fi
+  # The pipelines (shader pairs and render states) rides need, so ReGPU builds them at the first start too.
+  cp -f "$root/regpu-plugin/pipeline-seed.txt" "$dist/"
+  if [ -f "$dist/static-shaders.bin" ]; then echo "  Shaders collected."
+  else echo "  Couldn't collect them; the game compiles each shader the first time it's used instead."; fi
+fi
+
+echo
+printf '\033[32mDONE. Your game is in: %s\033[0m\n' "$dist"
+if [ -z "$no_menu" ]; then echo "Start it from your app menu (SSX) or with $dist/ssx (F1 opens the settings)."
+else echo "Start it with $dist/ssx (F1 opens the settings)."; fi
+if [ -f "$dist/portable.txt" ]; then echo "Saves are in $dist/userdata (portable)."
+else echo "Saves are in ${XDG_DATA_HOME:-$HOME/.local/share}/ssx."; fi
+echo "Keep $iso where it is: the game reads its data from it every time it starts."
+}
+
+# ---------------------------------------------------------------- 0. SteamOS: build in a container
+# The image is Ubuntu 24.04: clang 20 (18 lacks std::expected with its C++ library) and the development
+# files, and a C library older than SteamOS's, so the game built in it runs on SteamOS itself. Made once;
+# a new tag when this changes.
+container_image='FROM docker.io/library/ubuntu:24.04
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    ca-certificates build-essential git cmake ninja-build clang-20 python3 pkg-config curl \
+    libx11-xcb-dev libwayland-dev wayland-protocols libxkbcommon-dev libvulkan-dev libdecor-0-dev \
+    libasound2-dev libpulse-dev libpipewire-0.3-dev libudev-dev libxrandr-dev libxi-dev \
+    libxcursor-dev libxss-dev libxtst-dev meson glslang-tools mingw-w64-tools && \
+    rm -rf /var/lib/apt/lists/* && \
+    ln -s /usr/bin/clang-20 /usr/local/bin/clang && ln -s /usr/bin/clang++-20 /usr/local/bin/clang++'
+if [ -z "${SSX_IN_CONTAINER:-}" ] && { [ -n "${SSX_CONTAINER:-}" ] || grep -qx 'ID=steamos' /etc/os-release 2>/dev/null; }; then
+  step "Building in a container (SteamOS: the system stays as it is)"
+  command -v podman >/dev/null || fail "podman is needed (SteamOS 3.5 and newer have it). Update SteamOS, then run this again."
+  step "Select your SSX (Xbox 360) ISO"
+  pick_iso
+  # The container sees the source folder and your files, at the same paths as here.
+  inner=(--iso "$iso") mounts=(-v "$root:$root" -v "$iso:$iso:ro")
+  if [ -n "$title_update" ]; then
+    title_update=$(realpath "$title_update" 2>/dev/null) && [ -f "$title_update" ] || fail "Title update not found."
+    inner+=(--title-update "$title_update"); mounts+=(-v "$title_update:$title_update:ro")
+  fi
+  [ -z "$no_title_update" ] || inner+=(--no-title-update)
+  tag=ssx-build:$(printf '%s' "$container_image" | sha256sum | cut -c1-12)
+  if ! podman image exists "$tag"; then
+    step "Preparing the build container (once; it downloads about 500 MB)"
+    printf '%s\n' "$container_image" | podman build -t "$tag" -f - || fail "Preparing the build container failed."
+    # An older one (from an earlier version of this script) goes.
+    podman images --format '{{.Repository}}:{{.Tag}}' | grep '/ssx-build:' | grep -v ":${tag#*:}\$" |
+      xargs -r podman rmi >/dev/null 2>&1 || true
+  fi
+  # (--init: closing the window stops the build too.)
+  podman run --rm --init --security-opt label=disable -e SSX_IN_CONTAINER=1 "${mounts[@]}" -w "$root" "$tag" \
+    bash "$root/scripts/build-ssx-linux.sh" "${inner[@]}" || exit 1
+  finish
+  exit 0
+fi
+
 # ---------------------------------------------------------------- 1. build tools
 step "Checking build tools (missing ones are installed)"
 need_cmds=(git cmake ninja clang clang++ python3 pkg-config curl)
@@ -119,16 +231,7 @@ echo "  cmake $cmake_version, clang $(clang -dumpversion): OK"
 
 # ---------------------------------------------------------------- 2. the player's ISO
 step "Select your SSX (Xbox 360) ISO"
-if [ -z "$iso" ]; then
-  if command -v kdialog >/dev/null; then
-    iso=$(kdialog --title 'Select your own SSX (Xbox 360) disc image' --getopenfilename "$HOME" '*.iso|Xbox 360 disc image' 2>/dev/null)
-  elif command -v zenity >/dev/null; then
-    iso=$(zenity --file-selection --title='Select your own SSX (Xbox 360) disc image' --file-filter='Xbox 360 disc image | *.iso' 2>/dev/null)
-  fi
-  [ -n "$iso" ] || fail "No ISO selected. Run it as: $0 --iso /path/to/SSX.iso"
-fi
-iso=$(realpath "$iso" 2>/dev/null) && [ -f "$iso" ] || fail "ISO not found: $iso"
-echo "Using $iso"
+pick_iso
 
 # Minimal readers for the two Xbox 360 formats the builder needs (the same as build-ssx.ps1's):
 #   xdvdfs ISO NAME OUT: copies a file from the disc's root directory (a binary tree of entries).
@@ -408,7 +511,6 @@ else
   printf '\033[33m  ReGPU was not built: %s.\n  The game uses the standard renderer.\033[0m\n' "$regpu_error"
 fi
 
-dist="$root/dist/SSX"
 # Replace the program files only; the player's ssx.toml stays.
 mkdir -p "$dist"
 rm -rf "$dist/update" "$dist"/*.so*
@@ -416,54 +518,5 @@ cp -f "$build/ssx" "$sdk"/lib/*.so "$root/installer/ssx.ico" "${regpu_files[@]}"
 if [ "$game_version" = 0.0.3.2 ]; then
   mkdir -p "$dist/update" && cp -f "$update_dir/default.xexp" "$update_dir/patch0.big" "$dist/update/"
 fi
-# Point the game at the ISO so the first start needs no questions.
-if [ ! -f "$dist/ssx.toml" ]; then
-  printf '# SSX settings - written by the game. Edit in-game with F1.\ngame_data_root = "%s"\n' \
-    "$(printf '%s' "$iso" | sed 's/\\/\\\\/g; s/"/\\"/g')" > "$dist/ssx.toml"
-fi
-if [ -n "$portable" ] && [ ! -f "$dist/portable.txt" ]; then
-  printf '%s\n' 'Saves, DLC and music are kept in the userdata folder here instead of ~/.local/share/ssx.' \
-    'Delete this file to use ~/.local/share/ssx again.' > "$dist/portable.txt"
-fi
-# Start menu entry (not with --no-menu: a launcher's install leaves the player's own entry alone).
-if [ -z "$no_menu" ]; then
-  apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-  mkdir -p "$apps"
-  cat > "$apps/ssx-recomp.desktop" <<EOF
-[Desktop Entry]
-Type=Application
-Name=SSX
-Comment=SSX (2012) PC port
-Exec="$dist/ssx"
-Path=$dist
-Icon=$dist/ssx.ico
-Categories=Game;
-EOF
-fi
-
-# SSX's shaders for ReGPU's first-boot compile (issue #17): the game starts once, loads all its effects,
-# writes static-shaders.bin beside ssx and quits (about 15 s). Without the file ReGPU compiles each shader
-# the first time it is drawn, as before, so a failure here (no display, for one) only warns.
-if [ -f "$dist/librexgpu-regpu.so" ]; then
-  step "Collecting the game's shaders for the renderer"
-  rm -f "$dist/static-shaders.bin"
-  collect=0
-  # With the standard renderer: under ReGPU on Linux the collection run stops drawing after its first frame,
-  # so the game never gets to the menus whose shaders it collects too. (The shaders come from the game's
-  # memory either way, and a renderer given on the command line isn't saved in ssx.toml.)
-  (cd "$dist" && timeout 120 ./ssx --ssx_collect_shaders=true --ssx_renderer=standard --audio_mute --fullscreen=false >/dev/null 2>&1) || collect=$?
-  # Stopped here after 2 minutes: not a failed renderer start, so its start marker goes (a crash keeps it).
-  if [ "$collect" = 124 ]; then rm -f "$dist/regpu-starting.flag"; fi
-  # The pipelines (shader pairs and render states) rides need, so ReGPU builds them at the first start too.
-  cp -f "$root/regpu-plugin/pipeline-seed.txt" "$dist/"
-  if [ -f "$dist/static-shaders.bin" ]; then echo "  Shaders collected."
-  else echo "  Couldn't collect them; the game compiles each shader the first time it's used instead."; fi
-fi
-
-echo
-printf '\033[32mDONE. Your game is in: %s\033[0m\n' "$dist"
-if [ -z "$no_menu" ]; then echo "Start it from your app menu (SSX) or with $dist/ssx (F1 opens the settings)."
-else echo "Start it with $dist/ssx (F1 opens the settings)."; fi
-if [ -f "$dist/portable.txt" ]; then echo "Saves are in $dist/userdata (portable)."
-else echo "Saves are in ${XDG_DATA_HOME:-$HOME/.local/share}/ssx."; fi
-echo "Keep $iso where it is: the game reads its data from it every time it starts."
+# In the container: the rest happens outside it.
+[ -n "${SSX_IN_CONTAINER:-}" ] || finish
