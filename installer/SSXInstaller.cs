@@ -382,15 +382,15 @@ static class Install {
     }
   }
 
-  // The latest release's tag, and the download of its ssx-recomp.exe (null when it has none).
-  public static string LatestRelease(out string exeUrl) {
+  // The latest release's tag, and the download of its Windows zip with ssx-recomp.exe (null when it has none).
+  public static string LatestRelease(out string zipUrl) {
     ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
     using (var web = new WebClient()) {
       web.Headers[HttpRequestHeader.UserAgent] = "ssx-recomp";
       string json = web.DownloadString(LatestReleaseApi);
       Match tag = Regex.Match(json, "\"tag_name\"\\s*:\\s*\"([^\"]+)\"");
-      Match exe = Regex.Match(json, "\"browser_download_url\"\\s*:\\s*\"(https://[^\"]+/ssx-recomp\\.exe)\"");
-      exeUrl = exe.Success ? exe.Groups[1].Value : null;
+      Match zip = Regex.Match(json, "\"browser_download_url\"\\s*:\\s*\"(https://[^\"]+/ssx-recomp-v[^\"/]+-Windows-x64\\.zip)\"");
+      zipUrl = zip.Success ? zip.Groups[1].Value : null;
       return tag.Success ? tag.Groups[1].Value : null;
     }
   }
@@ -405,38 +405,44 @@ static class Install {
     return latest != null && own != null && latest > own;
   }
 
-  // Downloads a release's ssx-recomp.exe next to this one (as ssx-recomp.exe.new) and checks it
-  // is that version's program. Returns its path.
-  public static string DownloadUpdate(string url, string tag) {
-    string file = Self + ".new";
-    ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
-    using (var web = new WebClient()) {
-      web.Headers[HttpRequestHeader.UserAgent] = "ssx-recomp";
-      web.DownloadFile(url, file);
+  // Windows PowerShell by its full path: on some PCs its folder isn't on the PATH (issue #15).
+  public static string PowerShell() {
+    string powershell = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell\\v1.0\\powershell.exe");
+    if (!File.Exists(powershell)) {
+      throw new FileNotFoundException("Windows PowerShell, which builds the game, wasn't found at " + powershell +
+                                      ". It is part of Windows; a repair of Windows (sfc /scannow) restores it.");
     }
-    string version = FileVersionInfo.GetVersionInfo(file).ProductVersion;
-    if (ParseVersion(version) == null || ParseVersion(version) != ParseVersion(tag)) {
-      File.Delete(file);
-      throw new InvalidDataException("the download isn't ssx-recomp.exe " + tag);
-    }
-    return file;
+    return powershell;
   }
 
-  // Puts newExe in target's place. A running exe can be renamed, so target may be this exe: it
-  // becomes target.old, which the new exe deletes when it starts.
-  public static void Replace(string newExe, string target) {
-    string old = target + ".old";
-    if (File.Exists(old)) File.Delete(old);
-    File.Move(target, old);
-    try {
-      File.Move(newExe, target);
-    } catch (Exception) {
-      File.Move(old, target);
-      throw;
-    }
+  // Runs one of the port's scripts with Windows PowerShell, hidden. The scripts may run (RemoteSigned for
+  // this process only), set through PowerShell's own variable: an -ExecutionPolicy switch on the command
+  // line is what antivirus heuristics look for.
+  public static ProcessStartInfo Script(string script, string arguments) {
+    var info = new ProcessStartInfo(PowerShell(), "-NoProfile -File " + Quote(script) + " " + arguments);
+    info.UseShellExecute = false;
+    // Started from PowerShell 7 (pwsh), its module path would load PowerShell 7's modules into
+    // Windows PowerShell, whose own commands (Get-FileHash...) then fail: let it use its own.
+    info.EnvironmentVariables.Remove("PSModulePath");
+    info.EnvironmentVariables["PSExecutionPolicyPreference"] = "RemoteSigned";
+    info.CreateNoWindow = true;
+    return info;
   }
 
-  // Deletes the exe an update replaced (it may still be closing).
+  // Updates this setup to a release: the install's update script (scripts\update-setup.ps1 of the port's
+  // source) waits for this setup to close, puts the ssx-recomp.exe of the release's Windows zip in its
+  // place and starts it to rebuild SSX. Close this setup right after.
+  public static void StartUpdate(string folder, string zipUrl, string tag) {
+    string script = Path.Combine(folder, "source\\scripts\\update-setup.ps1");
+    if (!File.Exists(script)) {
+      throw new FileNotFoundException("this install has no update script yet. Download ssx-recomp.exe " + tag +
+                                      " from the release page and put it in place of this one.");
+    }
+    using (Process.Start(Script(script, "-Url " + Quote(zipUrl) + " -Version " + Quote(tag) + " -Exe " + Quote(Self) +
+                                        " -Folder " + Quote(folder) + " -WaitFor " + Process.GetCurrentProcess().Id))) { }
+  }
+
+  // Deletes the exe an update by an older setup replaced (it may still be closing).
   public static void RemoveReplacedExe() {
     string old = Self + ".old";
     if (!File.Exists(old)) return;
@@ -463,17 +469,12 @@ static class Install {
     }
   }
 
-  // One command-line argument, quoted the way the C runtime splits them again.
+  // One command-line argument, quoted the way the C runtime splits them again: backslashes before
+  // a quote or the end are doubled, and a quote gets one of its own.
   static string Quote(string arg) {
     if (arg.Length > 0 && arg.IndexOfAny(new[] { ' ', '\t', '"' }) < 0) return arg;
-    var s = new StringBuilder("\"");
-    int slashes = 0;
-    foreach (char c in arg) {
-      if (c == '\\') { slashes++; continue; }
-      s.Append('\\', c == '"' ? slashes * 2 + 1 : slashes).Append(c);
-      slashes = 0;
-    }
-    return s.Append('\\', slashes * 2).Append('"').ToString();
+    return "\"" + Regex.Replace(arg, @"(\\*)(""|$)", m => m.Groups[1].Value + m.Groups[1].Value +
+                                (m.Groups[2].Value.Length > 0 ? "\\\"" : "")) + "\"";
   }
 
   // A copy of the game the builder takes: a disc image (.iso), or an extracted disc (its folder
@@ -1814,8 +1815,8 @@ class InstallerForm : Form {
 
   // ---- Updates ----------------------------------------------------------------------------
 
-  // The only time the port goes online: asks GitHub for the latest release and, when it's newer
-  // and the player agrees, swaps this exe for that release's ssx-recomp.exe, which then rebuilds.
+  // Asks GitHub for the latest release and, when it's newer and the player agrees, has the update
+  // script swap this exe for that release's ssx-recomp.exe, which then rebuilds.
   void CheckForUpdates(FlatButton button) {
     button.Enabled = false;
     doneSub.Text = "Checking for updates...";
@@ -1835,8 +1836,8 @@ class InstallerForm : Form {
       return;
     }
     if (url == null) {
-      doneSub.Text = "SSX " + tag + " is out, but its release has no ssx-recomp.exe to update to.";
-      if (MessageBox.Show(this, "SSX " + tag + " is out, but its release has no ssx-recomp.exe to update to.\n\n" +
+      doneSub.Text = "SSX " + tag + " is out, but its release has no Windows download to update to.";
+      if (MessageBox.Show(this, "SSX " + tag + " is out, but its release has no Windows download to update to.\n\n" +
                           "Open the release page?", "SSX", MessageBoxButtons.YesNo, MessageBoxIcon.Information) ==
           DialogResult.Yes) Process.Start(RepoUrl + "/releases/latest");
       return;
@@ -1848,18 +1849,12 @@ class InstallerForm : Form {
       doneSub.Text = "SSX " + tag + " is available.";
       return;
     }
-    button.Enabled = false;
-    doneSub.Text = "Downloading SSX " + tag + "...";
-    RunInBackground(delegate {
-      Install.Replace(Install.DownloadUpdate(url, tag), Install.Self);
-      Ui(delegate {
-        Process.Start(new ProcessStartInfo(Install.Self, "--rebuild") { WorkingDirectory = folder });
-        Close();
-      });
-    }, delegate(Exception ex) {
-      button.Enabled = true;
+    try {
+      Install.StartUpdate(folder, url, tag);
+      Close();
+    } catch (Exception ex) {
       doneSub.Text = "The update failed: " + ex.Message;
-    });
+    }
   }
 
   // Runs work on a background thread; a failure goes to onError on the UI thread.
@@ -2250,24 +2245,9 @@ class InstallerForm : Form {
     onLine("==> Unpacking the SSX PC port source (no game files)");
     Install.UnpackSource(folder, onLine);
 
-    // Windows PowerShell by its full path: on some PCs its folder isn't on the PATH (issue #15).
-    string powershell = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell\\v1.0\\powershell.exe");
-    if (!File.Exists(powershell)) {
-      throw new FileNotFoundException("Windows PowerShell, which builds the game, wasn't found at " + powershell +
-                                      ". It is part of Windows; a repair of Windows (sfc /scannow) restores it.");
-    }
-    var info = new ProcessStartInfo(powershell,
-        "-NoProfile -File \"" + Path.Combine(source, "scripts\\build-ssx.ps1") +
-        "\" -Iso \"" + iso + "\"" + (titleUpdate != null ? " -TitleUpdate \"" + titleUpdate + "\"" : "") +
-        " -NoPause");
-    info.UseShellExecute = false;
-    // Started from PowerShell 7 (pwsh), its module path would load PowerShell 7's modules into
-    // Windows PowerShell, whose own commands (Get-FileHash...) then fail: let it use its own.
-    info.EnvironmentVariables.Remove("PSModulePath");
-    // The scripts may run (RemoteSigned for this process only), set through PowerShell's own variable:
-    // an -ExecutionPolicy switch on the command line is what antivirus heuristics look for.
-    info.EnvironmentVariables["PSExecutionPolicyPreference"] = "RemoteSigned";
-    info.CreateNoWindow = true;
+    var info = Install.Script(Path.Combine(source, "scripts\\build-ssx.ps1"),
+                              "-Iso \"" + iso + "\"" + (titleUpdate != null ? " -TitleUpdate \"" + titleUpdate + "\"" : "") +
+                              " -NoPause");
     info.RedirectStandardOutput = true;
     info.RedirectStandardError = true;
     // PowerShell writes redirected output in the console (OEM) code page; non-English
