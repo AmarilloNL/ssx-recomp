@@ -1,5 +1,6 @@
-# Compiles ssx-recomp.exe, the setup and (once the game is built) its launcher, with the C# compiler
-# that ships with Windows (.NET Framework 4.x).
+# Compiles ssx-recomp.exe, the setup and (once the game is built) its launcher, for .NET Framework 4.x
+# (part of Windows), with Visual Studio's C# compiler (Roslyn): the older compiler that ships with
+# Windows makes code that several antivirus engines' machine learning flags (tested on VirusTotal).
 # The port's source (the committed HEAD, without the README artwork) goes next to it as
 # ssx-recomp-source.zip, a release file of its own: the exe carries only its commit and SHA-256, so a
 # release's ssx-recomp.exe still builds exactly that release. (An exe with the zip inside is what
@@ -9,7 +10,13 @@
 param([switch]$PackageOnly)
 $here = $PSScriptRoot
 $root = Split-Path $here
-$csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+$vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+$csc = if (Test-Path $vswhere) {
+    & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -find "MSBuild\**\Bin\Roslyn\csc.exe" | Select-Object -First 1
+}
+if (-not $PackageOnly -and -not $csc) {
+    throw "Visual Studio's C# compiler wasn't found: install Visual Studio or its Build Tools (with MSBuild)."
+}
 
 $sha = git -C $root rev-parse --short=12 HEAD
 if ($LASTEXITCODE) { throw "git rev-parse failed: build this from a git checkout" }
