@@ -237,6 +237,7 @@ static class Install {
         string name = Path.GetFileName(entry);
         if (!string.Equals(entry, Self, StringComparison.OrdinalIgnoreCase) &&
             !string.Equals(name, "source", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(name, SourceZipName, StringComparison.OrdinalIgnoreCase) &&  // put there for an offline install
             !name.EndsWith(".iso", StringComparison.OrdinalIgnoreCase)) n++;
       }
     } catch (Exception) { }
