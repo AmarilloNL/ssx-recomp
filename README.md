@@ -323,8 +323,15 @@ log (in `logs` next to `ssx.exe`) shows `DLC: installed` for each package.
 
 SSX plays your own music instead of its soundtrack, and remixes it live as you ride.
 
-1. **Copy** your music into `userdata\music`, one folder per playlist, like `music\Chill\`. MP3,
-   M4A/AAC, WMA, FLAC and WAV work.
+1. **Copy** your music into the `music` folder, one folder per playlist, like `music\Chill\`. MP3,
+   M4A/AAC, WMA, FLAC and WAV work. The game makes the folder on its first start:
+
+   | | Music folder |
+   |---|---|
+   | 🪟 **Windows** | `<your SSX folder>\source\dist\SSX\userdata\music`, next to `ssx.exe` |
+   | 🐧 **Linux** | `~/.local/share/ssx/music`, or `userdata/music` next to `ssx` with `--portable` |
+
+   Songs placed loose in `music` show up as a playlist called **Music**.
 2. **Open** the game's music settings: **Back** on the main screen, then
    **Music → Personalize Your Music**.
 3. **Pick** **Playlist** and one of your folders, for race, trick, survive or menu music.
