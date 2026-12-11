@@ -633,6 +633,8 @@ void SsxSettingsDialog::DrawDisplayTab() {
   if (BeginCard("ON SCREEN")) {
     Row("Show FPS counter", "In the top-left corner.");
     Checkbox("##fps", "ssx_show_fps");
+    Row("Motion blur", "The blur at the screen edges while boosting.");
+    Checkbox("##motion_blur", "ssx_motion_blur");
     Row("Boost meter in freeride", "Shows the score panel with the boost and tricky meters in freeride. From the next ride.");
     Checkbox("##freeride_hud", "ssx_freeride_hud");
     Row("Gear by type", "View More lists your gear by type (wingsuits, armour, ...), then the highest level first.");

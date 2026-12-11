@@ -15,6 +15,7 @@
 
 REXCVAR_DEFINE_BOOL(ssx_freeride_hud, false, "SSX", "Show the boost and tricky meters in freeride");
 REXCVAR_DEFINE_BOOL(ssx_sort_gear, true, "SSX", "View More lists gear by type, then highest level first");
+REXCVAR_DEFINE_BOOL(ssx_motion_blur, true, "SSX", "The blur at the screen edges while boosting");
 
 // Reads VSCR via mfvscr (unimplemented in codegen) and returns its NJ bit.
 // Xenon boots with NJ set and the title never clears it.
@@ -63,6 +64,24 @@ REX_HOOK_RAW(SSX_FN_HUD_MODE_SETUP) {
   SSX_FN_HUD_SET_BOOL(ctx, base);
   ctx.r1.u32 = sp;
   REXLOG_INFO("Freeride: boost and tricky meters on");
+}
+
+// Motion blur (issue #38): the radial blur at the screen edges while boosting. On the settings message
+// ('SETE') the post effects manager turns each effect on or off from the blended settings (this+360,
+// +8), sets their values and uses them in the same call. The radial blur (this+460) is on while its
+// weight (settings+28) is above 0. Off: the weight reads 0 during the call, as when not boosting, and
+// gets its value back after it. (Turning the blur off after the call is too late: it was already used.)
+REX_EXTERN(SSX_FN_POST_EFFECTS_APPLY_IMP);
+REX_HOOK_RAW(SSX_FN_POST_EFFECTS_APPLY) {
+  uint32_t weight = 0;
+  if (ctx.r5.u32 == 0x53455445 && !REXCVAR_GET(ssx_motion_blur)) {
+    if (uint32_t settings = REX_LOAD_U32(ctx.r3.u32 + 360)) weight = settings + 8 + 28;
+  }
+  if (!weight) return SSX_FN_POST_EFFECTS_APPLY_IMP(ctx, base);
+  const uint32_t value = REX_LOAD_U32(weight);
+  REX_STORE_U32(weight, 0);  // 0.0f
+  SSX_FN_POST_EFFECTS_APPLY_IMP(ctx, base);
+  REX_STORE_U32(weight, value);
 }
 
 // No network (issue #19). The game's online code polls the console's network address every frame;

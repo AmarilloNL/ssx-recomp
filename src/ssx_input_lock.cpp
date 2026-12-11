@@ -31,7 +31,7 @@ std::recursive_mutex input_mutex;
 
 struct ScriptedPress {
   double at_seconds;
-  uint32_t buttons;  // XINPUT button bits; bits 16-19 = left stick left/right/up/down
+  uint32_t buttons;  // XINPUT button bits; bits 16-19 = left stick left/right/up/down, 20-21 = LT/RT
 };
 
 std::vector<ScriptedPress> ParseScript(const char* text) {
@@ -39,7 +39,8 @@ std::vector<ScriptedPress> ParseScript(const char* text) {
       {"up", 0x0001},    {"down", 0x0002},  {"left", 0x0004}, {"right", 0x0008},
       {"start", 0x0010}, {"back", 0x0020},  {"lb", 0x0100},   {"rb", 0x0200},
       {"a", 0x1000},     {"b", 0x2000},     {"x", 0x4000},    {"y", 0x8000},
-      {"lleft", 0x10000}, {"lright", 0x20000}, {"lup", 0x40000}, {"ldown", 0x80000}};
+      {"lleft", 0x10000}, {"lright", 0x20000}, {"lup", 0x40000}, {"ldown", 0x80000},
+      {"lt", 0x100000}, {"rt", 0x200000}};
   std::vector<ScriptedPress> presses;
   std::stringstream items(text);
   std::string item;
@@ -66,11 +67,11 @@ uint32_t ParseButtons(const std::string& combo) {
 
 // SSX_TEST_INPUT_FILE=path: each line appended to the file ("a", "down+a") is
 // pressed once, in order, 200 ms each with 200 ms between - lets a test steer
-// the menus step by step while watching screenshots.
+// the menus step by step while watching screenshots. "rt@3000" holds for 3000 ms.
 uint32_t LiveFileButtons(const char* path) {
   using clock = std::chrono::steady_clock;
   static size_t lines_done = 0;
-  static std::vector<uint32_t> queue;
+  static std::vector<std::pair<uint32_t, int>> queue;  // buttons, hold ms
   static clock::time_point next_read, press_start;
   static bool pressing = false;
   auto now = clock::now();
@@ -80,12 +81,14 @@ uint32_t LiveFileButtons(const char* path) {
     std::string line;
     for (size_t i = 0; std::getline(file, line); ++i) {
       if (i >= lines_done) {
-        queue.push_back(ParseButtons(line));
+        auto at = line.find('@');
+        int hold_ms = at == std::string::npos ? 200 : std::atoi(line.c_str() + at + 1);
+        queue.push_back({ParseButtons(line.substr(0, at)), hold_ms});
         lines_done = i + 1;
       }
     }
   }
-  if (pressing && now - press_start >= std::chrono::milliseconds(400)) {
+  if (pressing && now - press_start >= std::chrono::milliseconds(queue.front().second + 200)) {
     pressing = false;
     queue.erase(queue.begin());
   }
@@ -93,7 +96,7 @@ uint32_t LiveFileButtons(const char* path) {
     pressing = true;
     press_start = now;
   }
-  return pressing && now - press_start < std::chrono::milliseconds(200) ? queue.front() : 0;
+  return pressing && now - press_start < std::chrono::milliseconds(queue.front().second) ? queue.front().first : 0;
 }
 
 uint32_t ScriptedButtons() {
@@ -144,6 +147,8 @@ extern "C" REX_FUNC(__imp__XamInputGetState) {
     };
     set_axis(8, 0x10000, 0x20000);   // left stick X
     set_axis(10, 0x80000, 0x40000);  // left stick Y (up is positive)
+    if (extra & 0x100000) base[state + 6] = 255;  // bLeftTrigger
+    if (extra & 0x200000) base[state + 7] = 255;  // bRightTrigger
   }
 }
 

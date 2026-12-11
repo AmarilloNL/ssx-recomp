@@ -34,6 +34,11 @@
 #define SSX_FN_LOAD_DATABASE sub_8312AB50
 #define SSX_FN_LOAD_DATABASE_IMP __imp__sub_8312AB50
 
+// The post effects manager's message handler (issue #38): on 'SETE' it applies the blended effect
+// settings (this+360), turning each effect on or off (effect+9). this+460 = the radial (boost) blur.
+#define SSX_FN_POST_EFFECTS_APPLY SSX_GUEST(sub_82FD08B0, sub_82FABB38)
+#define SSX_FN_POST_EFFECTS_APPLY_IMP SSX_GUEST(__imp__sub_82FD08B0, __imp__sub_82FABB38)
+
 // The HUD (issue #10). The HUD's data provider holds named fields the HUD screens read; the game sets
 // its booleans with SetBool(provider, field id, const bool* value). At the start of a ride the HUD setup
 // turns the panels on for the event: none of the main ones (score, time, speed, descent) in freeride.

@@ -56,6 +56,7 @@ graphics run on Direct3D 12, and on Linux through Vulkan.
 | 🏅 **Online-only badges** | shows the badges that need EA's servers as earned | F1 → Profile |
 | ❄️ **Snowflake tracker** | lists the snowflakes you have on every drop | F1 → Snowflakes |
 | 🏂 **Boost meter in freeride** | shows the boost and Tricky meters while you freeride | F1 → Display |
+| 💨 **Motion blur off** | turns off the blur at the screen edges while boosting | F1 → Display |
 | 🎒 **Gear by type** | sorts View More by type, the highest level first | F1 → Display |
 | 🎮 **Cheats** | infinite boost, slow motion, ride uphill and [more](#cheats) | F1 → Cheats |
 | 📦 **DLC & title update** | from your own console, with riders up to level 15 | `ssx-recomp.exe` |
