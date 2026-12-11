@@ -500,8 +500,8 @@ static class Install {
   // default.xex without the rest of its disc next to it (see IsGameCopy).
   public static bool IsLoneXex(string path) {
     try {
-      return Path.GetFileName(path).Equals("default.xex", StringComparison.OrdinalIgnoreCase) && File.Exists(path) &&
-             !File.Exists(Path.Combine(Path.GetDirectoryName(path), "data0.big"));
+      return string.Equals(Path.GetFileName(path), "default.xex", StringComparison.OrdinalIgnoreCase) &&
+             File.Exists(path) && !IsGameCopy(path);
     } catch (Exception) {
       return false;
     }
