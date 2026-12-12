@@ -52,6 +52,7 @@ graphics run on Direct3D 12, and on Linux through Vulkan.
 | 🖥️ **Up to 4K** | draws at your screen's resolution, from 720p to 4K | F1 → Graphics |
 | 🧊 **Far less stutter** | prepares the game's shaders on the first start | automatic |
 | ⌨️ **Keyboard & controller** | key rebinding, vibration and deadzone | F1 → Controls |
+| 🎮 **PlayStation button icons** | the PS3 release's button icons in the menus (✕ ○ □ △), from your own disc | F1 → Controls |
 | 🪪 **Your name & picture** | shown instead of "User" and an empty square | F1 → Profile |
 | 🏅 **Online-only badges** | shows the badges that need EA's servers as earned | F1 → Profile |
 | ❄️ **Snowflake tracker** | lists the snowflakes you have on every drop | F1 → Snowflakes |

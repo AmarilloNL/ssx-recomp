@@ -83,6 +83,7 @@ const Choice kResolutionsReGpu[] = {{"Match my screen", "screen"},
                                     {"1920 x 1080  (1080p)", "1920x1080"},
                                     {"2560 x 1440  (1440p / 2K)", "2560x1440"},
                                     {"3840 x 2160  (4K)", "3840x2160"}};
+const Choice kButtonIcons[] = {{"Xbox 360", "xbox"}, {"PlayStation 3", "playstation"}};
 const Choice kRenderers[] = {{"ReGPU  (recommended)", "regpu"}, {"Standard", "standard"}};
 const Choice kUpscaling[] = {{"Bilinear  (soft)", "bilinear"},
                              {"AMD CAS  (sharpen)", "cas"},
@@ -382,6 +383,7 @@ void SsxSettingsDialog::Open(const std::string& tab) {
 void SsxSettingsDialog::Set(const char* cvar, const std::string& value) {
   rex::cvar::SetFlagByName(cvar, value);
   SsxSaveConfig(config_path_);
+  if (std::string_view(cvar) == "ssx_button_icons") SsxApplyButtonIcons();  // from the next menu that opens
   // Keyboard support is created with the input system at startup; the game reads its language
   // once, at startup, too.
   const auto* info = rex::cvar::GetFlagInfo(cvar);
@@ -1015,6 +1017,8 @@ void SsxSettingsDialog::DrawControlsTab() {
     Checkbox("##mnk", "mnk_mode");
     Row("Controller vibration", "Rumble in the controller.");
     Checkbox("##vibration", "vibration");
+    Row("Button icons", "The buttons shown in menus and on loading screens.");
+    Combo("##button_icons", "ssx_button_icons", kButtonIcons, std::size(kButtonIcons));
     Row("Steering deadzone", "Ignore small stick movements.");
     float deadzone =
         std::strtof(rex::cvar::GetFlagByName("left_stick_deadzone_percentage").c_str(), nullptr) * 100.0f;

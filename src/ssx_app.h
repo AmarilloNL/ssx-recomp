@@ -181,9 +181,10 @@ class SsxApp : public rex::ReXApp {
   // SSX_DUMP_IMAGE=<path> writes the loaded guest image there, for offline
   // analysis of function pointer tables the codegen missed.
   void OnPostLoadXexImage() override {
+    auto* mem = runtime()->memory();
+    SsxFindPlatformString(mem);
     const char* path = std::getenv("SSX_DUMP_IMAGE");
     if (!path) return;
-    auto* mem = runtime()->memory();
     std::ofstream(path, std::ios::binary)
         .write(mem->TranslateVirtual<const char*>(0x82000000), 0x1A00000);
   }

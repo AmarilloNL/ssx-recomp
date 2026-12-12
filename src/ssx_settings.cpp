@@ -8,11 +8,14 @@
 #include "ssx_guest.h"
 #include "ssx_snowflakes.h"
 
+#include <rex/system/xmemory.h>
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <set>
 #include <string>
@@ -66,6 +69,54 @@ REXCVAR_DEFINE_STRING(ssx_window, "auto", "SSX",
                       "Window at start: auto (as set; from RecompLauncher: fullscreen in Big Picture, a window "
                       "on the desktop), fullscreen or windowed")
     .allowed({"auto", "fullscreen", "windowed"});
+
+// Button icons (issue #39). The disc carries the PS3 release's menu art as well as the Xbox one (button
+// icons, the controller on loading screens); the menus pick a set by _global.platform, which the front
+// end sets in two places, each from a string of its own ("XENON", used for nothing else). "PS3" there gives
+// the PS3 set.
+REXCVAR_DEFINE_STRING(ssx_button_icons, "xbox", "SSX", "Button icons in the menus: xbox or playstation")
+    .allowed({"xbox", "playstation"});
+
+namespace {
+rex::memory::Memory* platform_memory = nullptr;
+uint32_t platform_strings[2] = {};  // guest addresses of the front end's two "XENON"s (6 bytes each)
+}  // namespace
+
+void SsxFindPlatformString(rex::memory::Memory* memory) {
+  // In the front end's string pool (word-aligned), after ".gfx" and after "_global.gfxExtensions".
+  static constexpr std::string_view kKeys[2] = {{".gfx\0\0\0\0XENON\0", 14},
+                                                {"_global.gfxExtensions\0\0\0XENON\0", 30}};
+  constexpr uint32_t kImage = 0x82000000, kImageSize = 0x1A00000;
+  const char* begin = memory->TranslateVirtual<const char*>(kImage);
+  for (int i = 0; i < 2; ++i) {
+    const char* at = std::search(begin, begin + kImageSize, kKeys[i].begin(), kKeys[i].end());
+    if (at == begin + kImageSize) {
+      REXLOG_WARN("Button icons: the front end's platform strings weren't found; the icons stay Xbox");
+      return;
+    }
+    platform_strings[i] = kImage + uint32_t(at - begin) + uint32_t(kKeys[i].size()) - 6;
+  }
+  platform_memory = memory;
+  SsxApplyButtonIcons();
+}
+
+void SsxApplyButtonIcons() {
+  if (!platform_memory) return;
+  const bool ps = REXCVAR_GET(ssx_button_icons) == "playstation";
+  for (uint32_t address : platform_strings) {
+    // In the game's read-only data: writable for this one write.
+    auto* heap = platform_memory->LookupHeap(address);
+    uint32_t old = 0;
+    if (!heap ||
+        !heap->Protect(address, 6, rex::memory::kMemoryProtectRead | rex::memory::kMemoryProtectWrite, &old)) {
+      REXLOG_WARN("Button icons: the platform string can't be written");
+      return;
+    }
+    std::memcpy(platform_memory->TranslateVirtual<char*>(address), ps ? "PS3\0\0" : "XENON", 6);
+    heap->Protect(address, 6, old);
+  }
+  REXLOG_INFO("Button icons: {}", ps ? "PlayStation" : "Xbox");
+}
 
 namespace {
 // What ssx_vsync turns off. Only it sets them at runtime, and that isn't saved: turning VSync off

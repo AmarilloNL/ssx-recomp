@@ -27,3 +27,11 @@ void SsxApplyStartupSettings();
 
 // Writes config-file and runtime-set cvars to `path` (not command-line ones).
 void SsxSaveConfig(const std::filesystem::path& path);
+
+namespace rex::memory {
+class Memory;
+}
+// Button icons (issue #39): finds the front end's two platform strings in the loaded guest image (call
+// once, after the image is loaded), then sets them from ssx_button_icons; call again when that changes.
+void SsxFindPlatformString(rex::memory::Memory* memory);
+void SsxApplyButtonIcons();
