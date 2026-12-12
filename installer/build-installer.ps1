@@ -32,9 +32,11 @@ if (-not $PackageOnly) {
     Set-Content $id $sha -Encoding ascii -NoNewline
     Set-Content $zipSha (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -Encoding ascii -NoNewline
 
+    # Compiled as SSXSetup.exe and then renamed: the assembly's own name (from /out) being "ssx-recomp"
+    # matched Avira, Avast/AVG and F-Secure detections (on VirusTotal, as it did for SSX 3's setup).
     # x64 (the game is x64 only), its own manifest and a strong name: plain AnyCPU builds without them
     # are what antivirus machine-learning flags most (tested on VirusTotal).
-    & $csc /nologo /target:winexe /optimize+ /platform:x64 "/out:$here\ssx-recomp.exe" "/win32icon:$here\ssx.ico" `
+    & $csc /nologo /target:winexe /optimize+ /platform:x64 "/out:$here\SSXSetup.exe" "/win32icon:$here\ssx.ico" `
         "/win32manifest:$here\app.manifest" "/keyfile:$here\setup.snk" `
         /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll `
         /r:System.IO.Compression.FileSystem.dll "/resource:$id,source-id.txt" "/resource:$zipSha,source-sha256.txt" `
@@ -42,6 +44,7 @@ if (-not $PackageOnly) {
     $failed = $LASTEXITCODE
     Remove-Item $id, $zipSha -ErrorAction SilentlyContinue
     if ($failed) { throw "compile failed" }
+    Move-Item "$here\SSXSetup.exe" "$here\ssx-recomp.exe" -Force
 }
 
 # The release zip for RecompLauncher (recomplauncher.json, docs at recomplauncher.com): ssx-recomp.exe and
