@@ -227,7 +227,11 @@ void SsxSaveConfig(const std::filesystem::path& path) {
       continue;
     }
     std::string value = entry.getter();
-    if (value == entry.default_value) continue;
+    // fullscreen back on after the window mode turned it off for this start (a launcher's desktop mode):
+    // saved though it's the default, or the next start from the launcher is windowed again (issue #40).
+    const bool fullscreen_choice = entry.name == "fullscreen" && !window_mode_fullscreen.empty() &&
+                                   value != window_mode_fullscreen;
+    if (value == entry.default_value && !fullscreen_choice) continue;
     if (entry.source == rex::cvar::Source::kRuntime && std::find(std::begin(kTearingFlags), std::end(kTearingFlags),
                                             entry.name) != std::end(kTearingFlags)) {
       continue;
