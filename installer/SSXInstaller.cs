@@ -517,20 +517,34 @@ static class Install {
       string toml = Path.Combine(GameDir(folder), "ssx.toml");
       if (File.Exists(toml))
         foreach (string line in File.ReadAllLines(toml)) {
-          Match m = Regex.Match(line, @"^\s*user_language\s*=\s*(\d+)\s*$");
-          if (m.Success) return int.Parse(m.Groups[1].Value);
+          string value = LanguageValue(line);
+          int id;
+          if (value != null && int.TryParse(value, System.Globalization.NumberStyles.None,
+                                            System.Globalization.CultureInfo.InvariantCulture, out id)) return id;
         }
     } catch (Exception) { }
     return 1;
   }
 
+  // What follows "user_language =" on a line of ssx.toml, or null for any other line.
+  static string LanguageValue(string line) {
+    string t = line.Trim();
+    if (!t.StartsWith("user_language", StringComparison.Ordinal)) return null;
+    t = t.Substring("user_language".Length).TrimStart();
+    return t.StartsWith("=", StringComparison.Ordinal) ? t.Substring(1).Trim() : null;
+  }
+
   // Sets it for the next start (the game reads it at startup; F1 changes it too).
   public static void SetLanguage(string folder, int id) {
     string toml = Path.Combine(GameDir(folder), "ssx.toml");
-    var lines = new List<string>(File.Exists(toml) ? File.ReadAllLines(toml) : new string[0]);
-    lines.RemoveAll(l => Regex.IsMatch(l, @"^\s*user_language\s*="));
+    var lines = new List<string>();
+    if (File.Exists(toml))
+      foreach (string line in File.ReadAllLines(toml))
+        if (LanguageValue(line) == null) lines.Add(line);
     if (id != 1) lines.Add("user_language = " + id);  // English is the game's default: the game leaves it out too
-    File.WriteAllLines(toml, lines.ToArray());
+    var text = new StringBuilder();
+    foreach (string line in lines) text.Append(line).Append("\r\n");
+    File.WriteAllText(toml, text.ToString());
   }
 
   // The game's settings point at the copy it was built from: the setup suggests it again when
