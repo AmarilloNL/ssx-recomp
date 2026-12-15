@@ -250,7 +250,7 @@ ReGPU is the default renderer. Switch in **F1 → Graphics → Renderer**, then 
 
 - **Frame rate:** **F1 → Display → Frame rate**: 30 to 300, or match your monitor.
 - **Fallback:** if ReGPU can't start, the game uses the standard renderer at the next start.
-- **Ultrawide:** the picture stays 16:9 for now.
+- **Ultrawide:** with ReGPU, 21:9 and 32:9 screens get a wider view; the standard renderer draws 16:9 with bars.
 
 <a id="frame-rate-lock"></a>
 
