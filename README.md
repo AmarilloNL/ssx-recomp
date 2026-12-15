@@ -6,7 +6,7 @@
 
 [![Latest release](https://img.shields.io/github/v/release/AmarilloNL/ssx-recomp?style=for-the-badge&label=installer&color=0aa5e6)](../../releases/latest)
 [![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4?style=for-the-badge&logo=windows11&logoColor=white)](#installing)
-[![Linux](https://img.shields.io/badge/Linux-beta-f59e0b?style=for-the-badge&logo=linux&logoColor=white)](#linux)
+[![Linux](https://img.shields.io/badge/Linux-native-fcc624?style=for-the-badge&logo=linux&logoColor=white)](#linux)
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e?style=for-the-badge)](LICENSE)
 [![Discord](https://img.shields.io/badge/Discord-join-5865f2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/5GyEyDJ8BX)
 <a href="https://playported.com/ports/1191-ssx/"><img src="https://playported.com/badge.svg" alt="Listed on PlayPorted" height="28"></a>
@@ -99,7 +99,7 @@ it builds the game for you.
 
 <a id="linux"></a>
 
-### 🐧 Linux (beta)
+### 🐧 Linux
 
 1. **Download** `ssx-linux-installer.sh` from the [latest release](../../releases/latest).
 2. **Run** `bash ssx-linux-installer.sh --iso ~/Games/SSX.iso` in a terminal. Add
@@ -120,7 +120,7 @@ it builds the game for you.
 
 ### 📋 Requirements
 
-| | 🪟 Windows | 🐧 Linux (beta) |
+| | 🪟 Windows | 🐧 Linux |
 |---|---|---|
 | **System** | Windows 10 or 11, 64-bit | tested on CachyOS; SteamOS (Steam Deck), Debian, Ubuntu and Fedora untested |
 | **Processor** | 4 cores or more; 2-core laptop chips manage about 20 fps | 4 cores or more |
@@ -178,7 +178,7 @@ online, and a rebuild without new build tools works offline.
 <summary><b>🗑️ Uninstalling</b></summary>
 <br>
 
-| | 🪟 Windows | 🐧 Linux (beta) |
+| | 🪟 Windows | 🐧 Linux |
 |---|---|---|
 | **Keep your saves** | copy `source\dist\SSX\userdata` out of the SSX folder first | they stay in `~/.local/share/ssx` until you delete it |
 | **Remove the port** | delete the SSX folder and the `SSX` shortcut on your desktop | delete `~/SSX-PC` and `~/.local/share/applications/ssx-recomp.desktop` |
