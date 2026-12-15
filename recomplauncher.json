@@ -157,7 +157,10 @@
         { "label": "720p", "set": { "regpu_resolution": "\"1280x720\"" } },
         { "label": "1080p", "set": { "regpu_resolution": "\"1920x1080\"" } },
         { "label": "1440p", "set": { "regpu_resolution": "\"2560x1440\"" } },
-        { "label": "4K", "set": { "regpu_resolution": "\"3840x2160\"" } }
+        { "label": "4K", "set": { "regpu_resolution": "\"3840x2160\"" } },
+        { "label": "Ultrawide 2560x1080", "set": { "regpu_resolution": "\"2560x1080\"" } },
+        { "label": "Ultrawide 3440x1440", "set": { "regpu_resolution": "\"3440x1440\"" } },
+        { "label": "Super ultrawide 5120x1440", "set": { "regpu_resolution": "\"5120x1440\"" } }
       ],
       "defaults": { "regpu_resolution": "\"screen\"", "ssx_renderer": "\"regpu\"" },
       "when": { "ssx_renderer": "\"regpu\"" }
