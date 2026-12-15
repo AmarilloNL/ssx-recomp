@@ -236,6 +236,7 @@ void SsxSaveConfig(const std::filesystem::path& path) {
                                             entry.name) != std::end(kTearingFlags)) {
       continue;
     }
+    if (entry.name == "ssx_view_wide") continue;  // the renderer's, for this start (src/ssx_widescreen.cpp)
     if (entry.source == rex::cvar::Source::kRuntime && entry.name == "fullscreen" &&
         !window_mode_fullscreen.empty() && value == window_mode_fullscreen) {
       continue;  // set by ssx_window for this start (changed in F1 since: saved)

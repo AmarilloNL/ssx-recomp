@@ -51,7 +51,7 @@ REXCVAR_DEFINE_INT32(resolution_scale, 1, "GPU",
     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
 REXCVAR_DEFINE_STRING(regpu_resolution, "screen", "GPU",
                       "ReGPU's drawing resolution: screen (the monitor the game is on) or WIDTHxHEIGHT, "
-                      "fitted to 16:9; changes while the game runs (resolution_scale is not used by ReGPU)");
+                      "wider than 16:9 widens the view, narrower is fitted to 16:9; changes while the game runs (resolution_scale is not used by ReGPU)");
 REXCVAR_DEFINE_INT32(anisotropic_override, 3, "GPU",
                      "Texture filtering: -1 the game's, 0 off, 1-5 1x-16x anisotropic")
     .range(-1, 5);
@@ -150,15 +150,18 @@ void DrawingSize(uint32_t& width, uint32_t& height)
     {
         std::sscanf(v.c_str(), "%ux%u", &width, &height);
     }
-    // Note: the largest 16:9 size inside it, as the old 1x-3x scales were. SSX's scene doesn't take
-    // ReGPU's wider-view path (its surfaces aren't 1280 wide), so 2560x1080 drew the 16:9 picture
-    // stretched; real ultrawide needs that path made to work for SSX.
-    if (uint64_t(width) * 9 > uint64_t(height) * 16)
-        width = height * 16 / 9;
-    else
+    // Wider than 16:9 (ultrawide) is drawn wider: ReGPU widens the 3D view (SetWideSurfaceWidth at
+    // the start). Narrower sizes get the largest 16:9 size inside them.
+    if (uint64_t(width) * 9 < uint64_t(height) * 16)
         height = width * 9 / 16;
     width = std::clamp<uint32_t>(width & ~1u, 640, 7680);
     height = std::clamp<uint32_t>(height & ~1u, 360, 4320);
+}
+
+// How many times wider than 16:9 the drawing is, for the game's cameras (src/ssx_widescreen.cpp).
+void PublishViewWide(uint32_t width, uint32_t height)
+{
+    rex::cvar::SetFlagByName("ssx_view_wide", std::to_string(std::max(1.0, double(width) * 9 / (double(height) * 16))));
 }
 
 // The F1 menu's resolution, frame rate and texture filtering, applied while the game runs.
@@ -175,6 +178,7 @@ void FollowSettings()
         if (lastSize)
         {
             regpu::SetOutputSize(width, height);
+            PublishViewWide(width, height);
             REXLOG_INFO("ReGPU: drawing at {}x{}", width, height);
         }
         lastSize = size;
@@ -491,6 +495,11 @@ X_STATUS ReGpuGraphicsSystem::SetupGuestGpu(rex::runtime::FunctionDispatcher* di
     if (const char* res = std::getenv("SSX_REGPU_RES"))
         std::sscanf(res, "%ux%u", &config.width, &config.height);
     REXLOG_INFO("ReGPU: drawing at {}x{}", config.width, config.height);
+    // SSX draws its 3D view at the F1 render size (ssx_render_resolution, read once by the game) and
+    // scales it to the 1280x720 screen: that pass is the one ReGPU widens on ultrawide screens.
+    regpu::SetWideSurfaceWidth(rex::cvar::GetFlagByName("ssx_render_resolution") == "original" ? 1120 : 1200);
+    regpu::SetGameWidescreen(true); // the game's own projection is widened (src/ssx_widescreen.cpp)
+    PublishViewWide(config.width, config.height);
     // SSX_REGPU_UPSCALER=fsr1 with SSX_REGPU_QUALITY=0-4 (native, quality, balanced, performance, ultra).
     if (const char* up = std::getenv("SSX_REGPU_UPSCALER"); up && std::string(up) == "fsr1")
         config.upscaler = regpu::Config::Upscaler::Fsr1;

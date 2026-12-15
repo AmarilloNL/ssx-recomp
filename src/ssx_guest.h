@@ -209,3 +209,10 @@
 // The rider counts as riding uphill, slowed down and with less boost, the higher they are above it.
 #define SSX_FN_LOWEST_GROUND SSX_GUEST(sub_82CF79A8, sub_82CD2FB8)
 #define SSX_FN_LOWEST_GROUND_IMP SSX_GUEST(__imp__sub_82CF79A8, __imp__sub_82CD2FB8)
+// A view camera's lens is set (r3 the camera; f1 field of view, f2 aspect, f3 near, f4 far: stored at
+// [r3+4], [r3+8], [r3+12], [r3+16]); its projection and culling are built from them. The camera's size
+// update (from the screen's width and height) calls one or the other, by the camera's byte [r3+20].
+#define SSX_FN_CAMERA_SET_LENS SSX_GUEST(sub_82EE9EE0, sub_82EC5068)
+#define SSX_FN_CAMERA_SET_LENS_IMP SSX_GUEST(__imp__sub_82EE9EE0, __imp__sub_82EC5068)
+#define SSX_FN_CAMERA_SET_LENS_ALT SSX_GUEST(sub_82EE9F00, sub_82EC5088)
+#define SSX_FN_CAMERA_SET_LENS_ALT_IMP SSX_GUEST(__imp__sub_82EE9F00, __imp__sub_82EC5088)

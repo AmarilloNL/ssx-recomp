@@ -82,7 +82,10 @@ const Choice kResolutionsReGpu[] = {{"Match my screen", "screen"},
                                     {"1280 x 720  (720p)", "1280x720"},
                                     {"1920 x 1080  (1080p)", "1920x1080"},
                                     {"2560 x 1440  (1440p / 2K)", "2560x1440"},
-                                    {"3840 x 2160  (4K)", "3840x2160"}};
+                                    {"3840 x 2160  (4K)", "3840x2160"},
+                                    {"2560 x 1080  (ultrawide 21:9)", "2560x1080"},
+                                    {"3440 x 1440  (ultrawide 21:9)", "3440x1440"},
+                                    {"5120 x 1440  (super ultrawide 32:9)", "5120x1440"}};
 const Choice kButtonIcons[] = {{"Xbox 360", "xbox"}, {"PlayStation 3", "playstation"}};
 const Choice kRenderers[] = {{"ReGPU  (recommended)", "regpu"}, {"Standard", "standard"}};
 const Choice kUpscaling[] = {{"Bilinear  (soft)", "bilinear"},
