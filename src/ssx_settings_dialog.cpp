@@ -733,7 +733,8 @@ void SsxSettingsDialog::DrawImageRows() {
     Combo("##aa", "swap_post_effect", kAntiAliasing, std::size(kAntiAliasing));
   }
   if (SsxUsingReGpu()) {
-    Row("Enhanced lighting", "Deeper light and shade in every part of the picture. Applies after a restart.");
+    Row("Enhanced lighting", "Deeper light and shade in every part of the picture. A matter of taste: some bright "
+        "scenes can look too bright. Applies after a restart.");
     Checkbox("##enhanced_lighting", "regpu_enhanced_lighting");
   }
   Row("Texture filtering", "Sharper textures at steep angles.");
