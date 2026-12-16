@@ -52,6 +52,9 @@ REXCVAR_DEFINE_INT32(resolution_scale, 1, "GPU",
 REXCVAR_DEFINE_STRING(regpu_resolution, "screen", "GPU",
                       "ReGPU's drawing resolution: screen (the monitor the game is on) or WIDTHxHEIGHT, "
                       "wider than 16:9 widens the view, narrower is fitted to 16:9; changes while the game runs (resolution_scale is not used by ReGPU)");
+REXCVAR_DEFINE_BOOL(regpu_enhanced_lighting, false, "GPU",
+                    "ReGPU's enhanced lighting: a local-contrast pass on the frame (restart)")
+    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
 REXCVAR_DEFINE_INT32(anisotropic_override, 3, "GPU",
                      "Texture filtering: -1 the game's, 0 off, 1-5 1x-16x anisotropic")
     .range(-1, 5);
@@ -505,6 +508,7 @@ X_STATUS ReGpuGraphicsSystem::SetupGuestGpu(rex::runtime::FunctionDispatcher* di
         config.upscaler = regpu::Config::Upscaler::Fsr1;
     if (const char* q = std::getenv("SSX_REGPU_QUALITY"))
         config.quality = uint32_t(std::atoi(q));
+    config.enhance = REXCVAR_GET(regpu_enhanced_lighting);
     config.vsync = Vsync();
     config.maxFps = TargetFps();
     config.windowTitle = L"SSX (ReGPU)";

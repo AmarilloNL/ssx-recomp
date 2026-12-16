@@ -732,6 +732,10 @@ void SsxSettingsDialog::DrawImageRows() {
     Row("Anti-aliasing", "Smooths jagged edges after rendering.");
     Combo("##aa", "swap_post_effect", kAntiAliasing, std::size(kAntiAliasing));
   }
+  if (SsxUsingReGpu()) {
+    Row("Enhanced lighting", "Deeper light and shade in every part of the picture. Applies after a restart.");
+    Checkbox("##enhanced_lighting", "regpu_enhanced_lighting");
+  }
   Row("Texture filtering", "Sharper textures at steep angles.");
   Combo("##aniso", "anisotropic_override", kAniso, std::size(kAniso));
   Row("3D render size", "High is the sharpest size the game's renderer supports without glitches.");
