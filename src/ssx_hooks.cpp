@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cstring>
 #include <numeric>
+#include <set>
+#include <string>
 #include <vector>
 
 #include <rex/cvar.h>
@@ -33,6 +35,34 @@ const uint32_t kMainPanels[] = {SSX_HUD_SCORE_ACTIVE, SSX_HUD_TIME_ACTIVE, SSX_H
 bool main_panel_on[4];  // as the game last set them
 bool freeride = false;  // the current ride gets the scoring panel
 }  // namespace
+
+// A script reading a global that was never defined: the game's check raises an error, which outside
+// a protected call ends the game. With Classic controls, the Deadly Descent intro's input query reads
+// three button names that lack their table prefix (issue #41), so the event crashed to the desktop.
+// Those three read as nil, as in standard Lua (the query then checks the next button); any other
+// name keeps the game's error.
+REX_EXTERN(SSX_FN_LUA_UNDEFINED_GLOBAL_IMP);
+REX_EXTERN(SSX_FN_LUA_TOLSTRING);
+REX_HOOK_RAW(SSX_FN_LUA_UNDEFINED_GLOBAL) {
+  static const std::set<std::string> kTypos = {"BLN_Pad_GetGoingClassicDown", "BLN_Pad_GetGoingClassicLeft",
+                                                "BLN_Pad_GetGoingClassicRight"};
+  static bool logged = false;
+  const PPCContext saved = ctx;
+  ctx.r4.u64 = 2;  // r3 stays the state; the name is the __index call's second argument
+  ctx.r5.u64 = 0;
+  SSX_FN_LUA_TOLSTRING(ctx, base);
+  std::string name;
+  for (uint32_t p = ctx.r3.u32; p && name.size() < 64; ++p) {
+    const char c = static_cast<char>(REX_LOAD_U8(p));
+    if (!c) break;
+    name += c;
+  }
+  ctx = saved;
+  if (!kTypos.count(name)) return SSX_FN_LUA_UNDEFINED_GLOBAL_IMP(ctx, base);
+  if (!logged) REXLOG_INFO("Classic controls: undefined button name '{}' read as nil", name);
+  logged = true;
+  ctx.r3.u64 = 0;  // no results: the read gives nil
+}
 
 REX_EXTERN(SSX_FN_HUD_SET_BOOL_IMP);
 REX_HOOK_RAW(SSX_FN_HUD_SET_BOOL) {
