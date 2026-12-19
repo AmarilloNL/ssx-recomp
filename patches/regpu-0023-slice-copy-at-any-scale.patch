@@ -1,0 +1,44 @@
+diff --git a/src/gpu/renderer.cpp b/src/gpu/renderer.cpp
+index 304267d..523caa3 100644
+--- a/src/gpu/renderer.cpp
++++ b/src/gpu/renderer.cpp
+@@ -1659,10 +1659,17 @@ float4 psColor(float4 pos : SV_Position) : SV_Target
+     float4 c = 0;
+     const uint2 block = uint2(max(blockX, 1u), max(blockY, 1u));
+     const int2 at = (int2(pos.xy) - int2(0, srcOffsetY)) * int2(block);
+-    for (uint y = 0; y < block.y; y++)
+-        for (uint x = 0; x < block.x; x++)
+-            c += colorTex.Load(int3(at + int2(x, y), 0));
+-    c *= scale / float(block.x * block.y);
++    // toGamma bit 2: a source larger by a ratio that isn't whole (destMin, destMax: x and y): the
++    // source pixel under this one's centre.
++    if (toGamma & 4u)
++        c = colorTex.Load(int3(int2(pos.xy * float2(destMin, destMax)), 0)) * scale;
++    else
++    {
++        for (uint y = 0; y < block.y; y++)
++            for (uint x = 0; x < block.x; x++)
++                c += colorTex.Load(int3(at + int2(x, y), 0));
++        c *= scale / float(block.x * block.y);
++    }
+     if (clampDest) c = clamp(c, destMin, destMax);
+     if (toGamma & 1u) c.rgb = float3(LinearToPWLGamma(c.r), LinearToPWLGamma(c.g), LinearToPWLGamma(c.b));
+     if (toGamma & 2u) c.a = round(saturate(c.a) * 3.0) / 3.0; // a 2-bit alpha destination (k_2_10_10_10)
+@@ -6553,10 +6560,16 @@ void ResolveIntoVolumes(uint32_t destBase, uint32_t slice, uint32_t srcBase, boo
+     C().list->SetPipelineState(g_r.colorBlit8.Get());
+     C().list->SetGraphicsRootDescriptorTable(0, Gpu(g_r.srvHeap.Get(), slot, g_r.srvStride));
+     const uint32_t blockX = std::max(1u, src.hostWidth / kept.width), blockY = std::max(1u, src.hostHeight / kept.height);
++    // A scale that isn't whole (1080p, an upscaler's render size): blocks would copy a corner of
++    // the image; take the pixel under each slice pixel instead. REGPU_NO_SLICE_RATIO=1: blocks.
++    static LiveSwitch noRatio("REGPU_NO_SLICE_RATIO");
++    const bool ratio = !noRatio && (src.hostWidth % kept.width || src.hostHeight % kept.height);
+     // Stored as the copy holds it: a volume is decoded with its fetch's swizzle applied, which undoes the
+     // copy's red/blue swap (SSX's trail normals came out sideways, dark, when stored swapped).
+     static LiveSwitch swapped("REGPU_RESOLVE_TO_3D_SWAPPED"); // A/B: stored swapped, as in memory
+-    const uint32_t constants[9] = { std::bit_cast<uint32_t>(1.0f), uint32_t(swapRB && swapped), 0, 0, 0, 0, blockX, blockY, 0 };
++    const uint32_t constants[9] = { std::bit_cast<uint32_t>(1.0f), uint32_t(swapRB && swapped), 0,
++        ratio ? std::bit_cast<uint32_t>(float(src.hostWidth) / float(kept.width)) : 0u,
++        ratio ? std::bit_cast<uint32_t>(float(src.hostHeight) / float(kept.height)) : 0u, ratio ? 4u : 0u, blockX, blockY, 0 };
+     C().list->SetGraphicsRoot32BitConstants(1, 9, constants, 0);
+     const D3D12_VIEWPORT vp{ 0, 0, float(kept.width), float(kept.height), 0, 1 };
+     const D3D12_RECT sc{ 0, 0, LONG(kept.width), LONG(kept.height) };
