@@ -61,6 +61,7 @@ graphics run on Direct3D 12, and on Linux through Vulkan.
 | 🏂 **Boost meter in freeride** | shows the boost and Tricky meters while you freeride | F1 → Display |
 | 💨 **Motion blur off** | turns off the blur at the screen edges while boosting | F1 → Display |
 | 🎒 **Gear by type** | sorts View More by type, the highest level first | F1 → Display |
+| 🏆 **Rider levels** | type a level or an amount of XP for any rider of your save | F1 → Riders |
 | 🎮 **Cheats** | infinite boost, slow motion, ride uphill and [more](#cheats) | F1 → Cheats |
 | 📦 **DLC & title update** | from your own console, with riders up to level 15 | `ssx-recomp.exe` |
 | 🎵 **Your own music** | your folders as playlists, remixed live as you ride | the game's Music menu |

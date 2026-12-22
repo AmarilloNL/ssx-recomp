@@ -29,6 +29,7 @@ Settings
        Controls  keyboard, vibration, deadzone, key bindings
        Profile   your name and picture, the badges that need EA's servers
        Snowflakes  how many snowflakes you have on every drop
+       Riders    type a level or an amount of XP for any rider of your save (only up)
        Cheats    infinite boost; Tricky or Super Tricky the whole ride, or no Tricky;
                  infinite credits (your own credits are never spent) or +1,000,000;
                  infinite rewinds or none; wingsuit lift; one switch each for the headlamp
