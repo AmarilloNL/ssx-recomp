@@ -67,6 +67,8 @@
 
 // Vtable of the main loop's periodic task.
 #define SSX_VTABLE_MAIN_LOOP_TASK SSX_GUEST(0x82007738u, 0x82007840u)
+// ...and of the game's logic task (30 a second), whose thread runs the menus and works on the profile.
+#define SSX_VTABLE_LOGIC_TASK SSX_GUEST(0x820079A8u, 0x82007AB0u)
 
 // The rider's boost and Tricky update, once a frame (issue #21, ssx_cheats.cpp; this = r3, same
 // field offsets in both versions).
@@ -127,6 +129,40 @@
 #define SSX_CREDITS_SHOWN_REFRESH SSX_GUEST(0x82393A98u, 0x8239BCE8u)
 #define SSX_CREDITS_SHOWN_CHANGE SSX_GUEST(0x82402078u, 0x823DB5D8u)
 #define SSX_CREDITS_SHOWN_TOP SSX_GUEST(0u, 0x82585228u)
+// Rider levels (issue #43, ssx_cheats.cpp). The game's services object (*SSX_SERVICES_PTR): +72 its components
+// (GetComponent(id) at vtable +4), +3944 the profile (as the credits functions above get it), +3980 the rider
+// levels. A rider's saved stats are columns of the profile (profile r3, rider id r4, column r5): 0 the XP
+// (MONEYEARNED, the credits the rider earned), 1 the XP a bought level starts from (NEXTLEVELOFFSET), 2 the
+// highest level reached, 3 the highest level bought. GET (r6 int* out; answers r3 1 when read), SET (r6 the
+// value, as the level purchase sets 1 and 3) and ADD (r6 the amount; the XP only goes up), as the results screen
+// adds a drop's XP.
+#define SSX_SERVICES_PTR SSX_GUEST(0x837DB9D8u, 0x837BC260u)
+#define SSX_FN_RIDER_STAT_GET SSX_GUEST(sub_824A8A28, sub_82474A68)
+#define SSX_FN_RIDER_STAT_SET SSX_GUEST(sub_824A9840, sub_82475880)
+#define SSX_FN_RIDER_STAT_ADD SSX_GUEST(sub_824A9A00, sub_82475A40)
+// The level of a rider (r3 the rider levels, r4 the rider id, r5 int[2] out: the level from 0, the percent of
+// it done); it also notes a new highest level, as every screen that shows a level does.
+#define SSX_FN_RIDER_LEVEL SSX_GUEST(sub_82490208, sub_82459380)
+// The current rider: the loadout component (id 0x6CB2D833) finds the equipped item of a kind (r3 the loadout,
+// r4 5 the rider, r5 an item; answers r3 1 if found), the item's +36 the rider id. The item's constructor and
+// destructor (r3 the item).
+#define SSX_FN_LOADOUT_FIND SSX_GUEST(sub_8248CB48, sub_82455CC0)
+#define SSX_FN_ITEM_INIT SSX_GUEST(sub_8239F478, sub_823A2320)
+#define SSX_FN_ITEM_FREE SSX_GUEST(sub_8236D3F0, sub_8237D168)
+// The level tables, read as the level function reads them: a database instance (16 bytes) made by INIT (r3 the
+// instance, r4 the collection FIND (r3 &key B, r4 &key A) returns, r5 0) and freed by FREE (r3); AT (r3 the
+// instance, r4 &key, r5 the index) answers a pointer to an entry, 0 past the end; COUNT (r3 the instance) the
+// number of levels. The keys are the game's own, in these globals: the collection's two, the XP that completes
+// each level (6,000 for level 1) and the credits to buy each level (0 when it doesn't have to be bought).
+#define SSX_FN_DB_FIND SSX_GUEST(sub_8313F3E0, sub_8311C1C0)
+#define SSX_FN_DB_INIT SSX_GUEST(sub_8313ABD8, sub_831179B8)
+#define SSX_FN_DB_AT SSX_GUEST(sub_8313E240, sub_8311B020)
+#define SSX_FN_DB_FREE SSX_GUEST(sub_8313ACD0, sub_83117AB0)
+#define SSX_FN_LEVEL_COUNT SSX_GUEST(sub_82499A58, sub_82462CB8)
+#define SSX_KEY_LEVELS_A SSX_GUEST(0x837E7CB0u, 0x837C9A7Cu)
+#define SSX_KEY_LEVELS_B SSX_GUEST(0x837E7A90u, 0x837C985Cu)
+#define SSX_KEY_LEVEL_XP SSX_GUEST(0x837E7AE8u, 0x837C98B4u)
+#define SSX_KEY_LEVEL_PRICE SSX_GUEST(0x837E7AE4u, 0x837C98B0u)
 // The store's check before a purchase (r3 this, r4 the items, r5 the one bought; answers r3 1 when there
 // aren't enough credits, after it has put up the "need more credits" message): it compares the price with
 // the credits shown in the menus, not the profile's.

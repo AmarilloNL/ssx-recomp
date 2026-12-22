@@ -21,6 +21,7 @@
 #include <rex/hook.h>
 
 #include "generated/default/ssx_pch.h"
+#include "ssx_cheats.h"
 #include "ssx_guest.h"
 
 REXCVAR_DEFINE_BOOL(ssx_cheat_infinite_boost, false, "SSX", "Cheat: boost never runs out");
@@ -483,4 +484,143 @@ REX_HOOK_RAW(SSX_FN_LOWEST_GROUND) {
   if (set(0x200B4) || !set(0x20128) || !set(0x20308) || !set(0x200B8) || !set(0x202D8)) return;
   const uint32_t height = REX_LOAD_U32(rider + 0x20094), lowest = REX_LOAD_U32(rider + 0x201EC);
   if (height && lowest) REX_STORE_U32(lowest, REX_LOAD_U32(height + 36));
+}
+
+// Level up (issue #43, a button in F1 > Cheats): the current rider (the one last picked, who gets a drop's XP) gets
+// the XP that completes their level, through the game's add of a drop's XP. The level comes from the game's own
+// tables, worked out the way the game does it (sub_82459380 in the title update): level n is done when the XP is
+// above the XP table's n-th entry, and the next level is open unless the price table says it has to be bought
+// (the title update's levels 11 to 15) and it isn't. Such a level is opened as the game's purchase opens it (its
+// highest level bought, and the XP to count from), without the price. Nothing changes past the table's last level.
+// Then the game's own level function notes the new level, as the results screen has it do after a drop.
+// The game's logic thread does this (SsxCheatsTick); the menu shows what it found.
+namespace {
+std::atomic<int> level_ups{0};
+std::atomic<bool> level_wanted{false};
+std::atomic<int> level_shown{0}, level_max{0}, level_state{kRiderNone};
+}  // namespace
+
+void SsxCheatsLevelUp() { level_ups.fetch_add(1); }
+
+SsxRiderState SsxCheatsRider(int* level, int* max) {
+  level_wanted = true;
+  *level = level_shown;
+  *max = level_max;
+  return SsxRiderState(level_state.load());
+}
+
+REX_EXTERN(SSX_FN_RIDER_STAT_GET);
+REX_EXTERN(SSX_FN_RIDER_STAT_SET);
+REX_EXTERN(SSX_FN_RIDER_STAT_ADD);
+REX_EXTERN(SSX_FN_RIDER_LEVEL);
+REX_EXTERN(SSX_FN_LOADOUT_FIND);
+REX_EXTERN(SSX_FN_ITEM_INIT);
+REX_EXTERN(SSX_FN_ITEM_FREE);
+REX_EXTERN(SSX_FN_DB_FIND);
+REX_EXTERN(SSX_FN_DB_INIT);
+REX_EXTERN(SSX_FN_DB_AT);
+REX_EXTERN(SSX_FN_DB_FREE);
+REX_EXTERN(SSX_FN_LEVEL_COUNT);
+
+void SsxCheatsTick(PPCContext& ctx, uint8_t* base) {
+  const int ups = level_ups.exchange(0);
+  if (!ups && !level_wanted.exchange(false)) return;
+  const uint32_t services = REX_LOAD_U32(SSX_SERVICES_PTR);
+  const uint32_t profile = services ? REX_LOAD_U32(services + 3944) : 0, levels = services ? REX_LOAD_U32(services + 3980) : 0;
+  if (!profile || !levels) {
+    level_state = kRiderNone;
+    return;
+  }
+  const PPCContext saved = ctx;
+  const uint32_t sp = saved.r1.u32 - 1024;  // a frame of our own below the caller's
+  const uint32_t keys = sp + 80, out = sp + 96, db = sp + 112, item = sp + 256;
+  auto call = [&](auto fn, uint32_t r3, uint32_t r4 = 0, uint32_t r5 = 0, uint32_t r6 = 0) {
+    ctx.r1.u64 = sp;
+    ctx.r3.u64 = r3;
+    ctx.r4.u64 = r4;
+    ctx.r5.u64 = r5;
+    ctx.r6.u64 = r6;
+    fn(ctx, base);
+    return ctx.r3.u32;
+  };
+
+  // The rider: the loadout's, found as the game finds it for a drop's XP.
+  const uint32_t components = services + 72;
+  ctx.r1.u64 = sp;
+  ctx.r3.u64 = components;
+  ctx.r4.u64 = 0x6CB2D833;  // the loadout
+  REX_CALL_INDIRECT_FUNC(REX_LOAD_U32(REX_LOAD_U32(components) + 4));
+  const uint32_t loadout = ctx.r3.u32;
+  uint32_t rider = 0xFFFFFFFFu;
+  if (loadout) {
+    call(SSX_FN_ITEM_INIT, item);
+    if (call(SSX_FN_LOADOUT_FIND, loadout, 5, item) & 0xFF) rider = REX_LOAD_U32(item + 36);
+    call(SSX_FN_ITEM_FREE, item);
+  }
+  auto stat = [&](uint32_t column, int32_t* value) {
+    REX_STORE_U32(out, 0);
+    const bool read = call(SSX_FN_RIDER_STAT_GET, profile, rider, column, out) & 0xFF;
+    *value = int32_t(REX_LOAD_U32(out));
+    return read;
+  };
+
+  struct Level {
+    int level = -1;      // from 0; -1: no rider
+    uint32_t need = 0;   // the XP that completes it, 0 when the next level isn't open
+    bool to_buy = false;  // the next level has to be bought first
+  };
+  int count = 0;
+  REX_STORE_U32(keys, REX_LOAD_U32(SSX_KEY_LEVELS_A));
+  REX_STORE_U32(keys + 4, REX_LOAD_U32(SSX_KEY_LEVELS_B));
+  call(SSX_FN_DB_INIT, db, call(SSX_FN_DB_FIND, keys + 4, keys), 0);
+  // An entry of a table, 0 past its end (as the game reads one).
+  auto entry = [&](uint32_t key, int index) {
+    REX_STORE_U32(keys + 8, REX_LOAD_U32(key));
+    const uint32_t at = index >= 0 ? call(SSX_FN_DB_AT, db, keys + 8, uint32_t(index)) : 0;
+    return at ? int32_t(REX_LOAD_U32(at)) : 0;
+  };
+  auto find = [&] {
+    Level found;
+    int32_t xp = 0, bought = 0, offset = 0;
+    if (rider == 0xFFFFFFFFu || !stat(0, &xp)) return found;
+    const bool bought_read = stat(3, &bought);
+    for (int i = 0; i < count; ++i) {
+      int32_t done = entry(SSX_KEY_LEVEL_XP, i);
+      const bool to_buy = i + 1 < count && entry(SSX_KEY_LEVEL_PRICE, i + 1) != 0;
+      const bool open = i + 1 < count && (!to_buy || (bought_read && i + 1 <= bought));
+      // From the highest level bought on, the XP counts from where the purchase put it.
+      if (bought > 0 && i >= bought - 1 && (entry(SSX_KEY_LEVEL_PRICE, i) != 0 || to_buy) && stat(1, &offset)) {
+        done += offset;
+      }
+      if (xp > done && open) continue;
+      found.level = i;
+      found.need = open ? uint32_t(done - xp) + 1 : 0;
+      found.to_buy = !open && to_buy;
+      break;
+    }
+    return found;
+  };
+  count = int(call(SSX_FN_LEVEL_COUNT, db));
+  Level now = find();
+  if (ups && now.to_buy && now.level > 0) {
+    // Open the next level as the game's purchase does: the highest level bought, and the XP counting from the
+    // start of the current level (the XP that completed the one before it).
+    int32_t xp = 0;
+    stat(0, &xp);
+    call(SSX_FN_RIDER_STAT_SET, profile, rider, 3, uint32_t(now.level + 1));
+    call(SSX_FN_RIDER_STAT_SET, profile, rider, 1, uint32_t(xp - entry(SSX_KEY_LEVEL_XP, now.level - 1)));
+    now = find();
+  }
+  call(SSX_FN_DB_FREE, db);
+  if (ups && now.need) {
+    call(SSX_FN_RIDER_STAT_ADD, profile, rider, 0, now.need);
+    call(SSX_FN_RIDER_LEVEL, levels, rider, out);
+    REXLOG_INFO("Cheats: rider {:08X} raised to level {} (+{} XP)", rider, now.level + 2, now.need);
+    level_wanted = true;  // the menu gets the new level at the next tick
+  } else {
+    level_shown = now.level + 1;
+    level_max = count;
+    level_state = now.level < 0 ? kRiderNone : now.need || now.to_buy ? kRiderCanLevel : kRiderMax;
+  }
+  ctx = saved;
 }

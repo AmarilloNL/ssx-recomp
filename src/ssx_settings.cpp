@@ -7,6 +7,7 @@
 #include "ssx_settings.h"
 #include "ssx_guest.h"
 #include "ssx_snowflakes.h"
+#include "ssx_cheats.h"
 
 #include <rex/system/xmemory.h>
 
@@ -385,6 +386,8 @@ REX_HOOK_RAW(SSX_FN_TASK_TICK) {
   }
   // F1 menu work that runs game code, on the main loop's thread (other tasks tick on other threads).
   if (REX_LOAD_U32(task) == SSX_VTABLE_MAIN_LOOP_TASK) SsxSnowflakesTick(ctx, base);
+  // ...and work on the profile, on the thread of the game's logic task, as the game's own menus do it.
+  if (REX_LOAD_U32(task) == SSX_VTABLE_LOGIC_TASK) SsxCheatsTick(ctx, base);
   SSX_FN_TASK_TICK_IMP(ctx, base);
 }
 

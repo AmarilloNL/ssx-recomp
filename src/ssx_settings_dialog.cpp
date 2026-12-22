@@ -33,9 +33,7 @@
 #include "ssx_input_lock.h"
 #include "ssx_settings.h"
 #include "ssx_snowflakes.h"
-
-void SsxCheatsGiveCredits();        // ssx_cheats.cpp
-int SsxCheatsGearBefore(int stat);  // ssx_cheats.cpp
+#include "ssx_cheats.h"
 
 REXCVAR_DEFINE_BOOL(ssx_show_fps, false, "SSX", "Show the frame rate in the top-left corner");
 
@@ -971,6 +969,23 @@ void SsxSettingsDialog::DrawCheatsTab() {
       ImGui::AlignTextToFramePadding();
       ImGui::TextColored(kGood, "added %dx", given);
     }
+    ImGui::EndTable();
+  }
+  EndCard();
+
+  if (BeginCard("RIDER")) {
+    int level = 0, max = 0;
+    const SsxRiderState rider = SsxCheatsRider(&level, &max);
+    std::string about =
+        "The rider you last picked gets the XP to finish their level, kept like XP from a drop. A level that has to "
+        "be bought (11 to 15, title update) opens for free.";
+    if (rider == kRiderNone) about += "\nNo rider yet: load your profile first.";
+    if (rider != kRiderNone) about += "\nLevel " + std::to_string(level) + " of " + std::to_string(max) + ".";
+    if (rider == kRiderMax) about += " That's the highest.";
+    Row("Level up", about.c_str());
+    ImGui::BeginDisabled(rider != kRiderCanLevel);
+    if (Button("+1 level", false)) SsxCheatsLevelUp();
+    ImGui::EndDisabled();
     ImGui::EndTable();
   }
   EndCard();
