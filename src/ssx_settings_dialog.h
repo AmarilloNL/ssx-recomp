@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <string>
 
 #include <rex/ui/imgui_dialog.h>
@@ -66,6 +67,7 @@ class SsxSettingsDialog : public rex::ui::ImGuiDialog {
   void DrawSnowflakesTab();
   void DrawScaleWarning();
   void DrawQuitConfirm();
+  void DrawRidersTab();
   void DrawCheatsTab();
 
   rex::input::InputSystem* input_;
@@ -81,4 +83,5 @@ class SsxSettingsDialog : public rex::ui::ImGuiDialog {
   uint16_t pad_buttons_ = 0;  // previous frame, for edge detection
   std::string select_tab_;  // page to select on the next frame
   std::string capturing_;  // cvar of the key binding waiting for a key press
+  std::map<uint32_t, int64_t> rider_edits_;  // F1 > Riders: XP typed but not set yet, by rider id
 };

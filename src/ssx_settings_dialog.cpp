@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -126,7 +127,7 @@ const Bind kBinds[] = {
     {"Start", "keybind_start"},              {"Back", "keybind_back"},
 };
 
-const char* const kTabs[] = {"Display", "Graphics", "Audio", "Controls", "Profile", "Snowflakes", "Cheats"};
+const char* const kTabs[] = {"Display", "Graphics", "Audio", "Controls", "Profile", "Snowflakes", "Riders", "Cheats"};
 
 // X_INPUT_GAMEPAD button bits -> ImGui gamepad keys (ImGui's nav: A activates, B cancels).
 const struct {
@@ -320,6 +321,12 @@ void DrawPageGlyph(ImDrawList* d, int page, ImVec2 c, float r, ImU32 col, float 
       for (int i = 0; i < 3; ++i) {
         float a = i * 3.14159f / 3.0f;
         d->AddLine(P(-0.85f * std::cos(a), -0.85f * std::sin(a)), P(0.85f * std::cos(a), 0.85f * std::sin(a)), col, t);
+      }
+      break;
+    case 6:  // Riders: rank chevrons
+      for (float y : {-0.05f, 0.5f}) {
+        ImVec2 pts[] = {P(-0.75f, y), P(0.0f, y - 0.6f), P(0.75f, y)};
+        d->AddPolyline(pts, 3, col, ImDrawFlags_None, t);
       }
       break;
     default: {  // Cheats: a star
@@ -914,6 +921,111 @@ void SsxSettingsDialog::DrawSnowflakesTab() {
   EndCard();
 }
 
+// Riders (issue #43, ssx_cheats.cpp): every rider of the loaded save, raised to a level or an amount of XP. The
+// steppers and typing only change the numbers shown; Set (or Enter in a field) makes the change. Only up.
+void SsxSettingsDialog::DrawRidersTab() {
+  const SsxRiders riders = SsxCheatsRiders();
+  if (!riders.loaded || riders.riders.empty() || riders.level_xp.empty()) {
+    rider_edits_.clear();
+    ImGui::TextColored(kTextDim, "Load your save first: the riders show here once you're past the title screen.");
+    return;
+  }
+  const std::vector<int64_t>& table = riders.level_xp;
+  const int max_level = int(table.size());
+  if (!BeginCard("RIDERS", false)) {
+    EndCard();
+    return;
+  }
+  std::string about =
+      "Type a level or an amount of XP (or step with - and +), then Set or press Enter. Levels and XP only go up, as "
+      "in the game: it never takes them away, nor the gear slots that come with a level.";
+  if (max_level > 10) about += " A level that has to be bought (11 to 15) opens for free.";
+  about += " The rider select shows a new level the next time it opens; the game keeps it when it next saves.";
+  ImGui::PushStyleColor(ImGuiCol_Text, kTextDim);
+  ImGui::TextWrapped("%s", about.c_str());
+  ImGui::PopStyleColor();
+  ImGui::Spacing();
+  if (!ImGui::BeginTable("##riders", 5, ImGuiTableFlags_SizingStretchProp)) {
+    EndCard();
+    return;
+  }
+  ImGui::TableSetupColumn("rider", ImGuiTableColumnFlags_WidthStretch, 0.24f);
+  ImGui::TableSetupColumn("now", ImGuiTableColumnFlags_WidthStretch, 0.11f);
+  ImGui::TableSetupColumn("level", ImGuiTableColumnFlags_WidthStretch, 0.22f);
+  ImGui::TableSetupColumn("xp", ImGuiTableColumnFlags_WidthStretch, 0.31f);
+  ImGui::TableSetupColumn("set", ImGuiTableColumnFlags_WidthStretch, 0.12f);
+  ImGui::TableNextRow();
+  for (const char* head : {"Rider", "Level", "New level", "New XP", ""}) {
+    ImGui::TableNextColumn();
+    ImGui::TextColored(kFaint, "%s", head);
+  }
+  // Enter in a field (Enter ends the typing in it).
+  auto entered = [] {
+    return ImGui::IsItemDeactivated() &&
+           (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false));
+  };
+  for (const SsxRider& rider : riders.riders) {
+    ImGui::PushID(int(rider.id));
+    ImGui::TableNextRow();
+    ImGui::TableNextColumn();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(rider.name.c_str());
+    ImGui::TableNextColumn();
+    ImGui::AlignTextToFramePadding();
+    if (!rider.readable) {
+      ImGui::TextColored(kTextDim, "-");
+      ImGui::TableNextColumn();
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextColored(kTextDim, "Not in this save");
+      ImGui::PopID();
+      continue;
+    }
+    ImGui::TextColored(rider.level >= max_level ? kGood : kText, "%d", rider.level);
+    // What Set will give: the XP typed (never less than now), and the level that XP gives (never less than now).
+    const int64_t top = std::max(rider.xp, table.back());
+    auto edit = rider_edits_.find(rider.id);
+    int64_t xp = edit != rider_edits_.end() ? std::clamp(edit->second, rider.xp, top) : rider.xp;
+    int level = edit != rider_edits_.end() ? std::max(rider.level, SsxLevelForXp(table, xp)) : rider.level;
+    bool apply = false, edited = false;
+    ImGui::TableNextColumn();
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    int new_level = level;
+    if (ImGui::InputInt("##level", &new_level, 1, 1)) {
+      new_level = std::clamp(new_level, rider.level, max_level);
+      xp = std::max(rider.xp, SsxXpForLevel(table, new_level));
+      edited = true;
+    }
+    apply |= entered();
+    ImGui::TableNextColumn();
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    int64_t new_xp = xp;
+    const int64_t step = 10000, step_fast = 1000000;
+    if (ImGui::InputScalar("##xp", ImGuiDataType_S64, &new_xp, &step, &step_fast, "%lld",
+                           ImGuiInputTextFlags_CharsDecimal)) {
+      xp = std::clamp(new_xp, rider.xp, top);
+      edited = true;
+    }
+    apply |= entered();
+    if (edited) rider_edits_[rider.id] = xp;
+    if (rider_edits_.count(rider.id)) level = std::max(rider.level, SsxLevelForXp(table, xp));
+    const bool raise = xp > rider.xp || level > rider.level;
+    if (!raise) rider_edits_.erase(rider.id);
+    ImGui::TableNextColumn();
+    ImGui::BeginDisabled(!raise);
+    apply |= Button("Set", raise);
+    ImGui::EndDisabled();
+    if (apply && raise) {
+      SsxCheatsSetRiderXp(rider.id, xp);
+      rider_edits_.erase(rider.id);
+    }
+    ImGui::PopID();
+  }
+  ImGui::EndTable();
+  EndCard();
+  ImGui::TextDisabled("Highest level: %d, from %lld XP.", max_level,
+                      static_cast<long long>(SsxXpForLevel(table, max_level)));
+}
+
 // Cheats (issue #21, ssx_cheats.cpp). All apply at once except max gear stats, which the game reads when a
 // ride starts. Only what is bought and the credits given end up in the save.
 void SsxSettingsDialog::DrawCheatsTab() {
@@ -969,23 +1081,6 @@ void SsxSettingsDialog::DrawCheatsTab() {
       ImGui::AlignTextToFramePadding();
       ImGui::TextColored(kGood, "added %dx", given);
     }
-    ImGui::EndTable();
-  }
-  EndCard();
-
-  if (BeginCard("RIDER")) {
-    int level = 0, max = 0;
-    const SsxRiderState rider = SsxCheatsRider(&level, &max);
-    std::string about =
-        "The rider you last picked gets the XP to finish their level, kept like XP from a drop. A level that has to "
-        "be bought (11 to 15, title update) opens for free.";
-    if (rider == kRiderNone) about += "\nNo rider yet: load your profile first.";
-    if (rider != kRiderNone) about += "\nLevel " + std::to_string(level) + " of " + std::to_string(max) + ".";
-    if (rider == kRiderMax) about += " That's the highest.";
-    Row("Level up", about.c_str());
-    ImGui::BeginDisabled(rider != kRiderCanLevel);
-    if (Button("+1 level", false)) SsxCheatsLevelUp();
-    ImGui::EndDisabled();
     ImGui::EndTable();
   }
   EndCard();
@@ -1222,6 +1317,7 @@ void SsxSettingsDialog::DrawMain() {
     case 3: DrawControlsTab(); break;
     case 4: DrawProfileTab(); break;
     case 5: DrawSnowflakesTab(); break;
+    case 6: DrawRidersTab(); break;
     default: DrawCheatsTab(); break;
   }
   ImGui::EndChild();

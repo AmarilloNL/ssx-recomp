@@ -143,10 +143,11 @@
 // The level of a rider (r3 the rider levels, r4 the rider id, r5 int[2] out: the level from 0, the percent of
 // it done); it also notes a new highest level, as every screen that shows a level does.
 #define SSX_FN_RIDER_LEVEL SSX_GUEST(sub_82490208, sub_82459380)
-// The current rider: the loadout component (id 0x6CB2D833) finds the equipped item of a kind (r3 the loadout,
-// r4 5 the rider, r5 an item; answers r3 1 if found), the item's +36 the rider id. The item's constructor and
-// destructor (r3 the item).
-#define SSX_FN_LOADOUT_FIND SSX_GUEST(sub_8248CB48, sub_82455CC0)
+// The riders: the loadout component (id 0x6CB2D833) keeps what the profile owns at +156, a list per kind of item
+// (kind 5 the riders) at +12 + kind * 16 (its start, and +4 its end; 8 bytes an entry, the item id first). Its
+// vtable +12 gets an item (r3 the owned list, r4 the kind, r5 the id, r6 an item; answers r3 1 if found): a rider's
+// +36 the rider id, +48 and +52 the start and end of the name the menus show. The item's constructor and
+// destructor (r3 the item). The list is empty until a save is loaded.
 #define SSX_FN_ITEM_INIT SSX_GUEST(sub_8239F478, sub_823A2320)
 #define SSX_FN_ITEM_FREE SSX_GUEST(sub_8236D3F0, sub_8237D168)
 // The level tables, read as the level function reads them: a database instance (16 bytes) made by INIT (r3 the
