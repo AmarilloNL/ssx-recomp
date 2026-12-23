@@ -135,6 +135,9 @@ static class Program {
       else { Console.Error.WriteLine(Usage); return 2; }
     }
     if (iso == null) { Console.Error.WriteLine(Usage); return 2; }
+    // A launcher passes the place the copy was at when it was picked; if it moved since, the one the game
+    // was last set to is used (SSX 2012 issue #44).
+    if (prepare && !File.Exists(iso) && !Directory.Exists(iso)) iso = Install.IsoOf(folder) ?? iso;
     if (!File.Exists(iso) && !Directory.Exists(iso)) { Console.WriteLine("Your copy of SSX wasn't found: " + iso); return 10; }
     if (prepare && titleUpdate != null && !File.Exists(titleUpdate)) titleUpdate = null;
     if (prepare) dlc.RemoveAll(f => !File.Exists(f));

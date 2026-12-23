@@ -88,17 +88,26 @@ pick_iso() {
     fi
     [ -n "$iso" ] || fail "No ISO selected. Run it as: $0 --iso /path/to/SSX.iso"
   fi
+  # A launcher passes the place the ISO was at when it was picked; if it moved since, the one the game
+  # was last set to is used (issue #44).
+  if [ ! -f "$iso" ] && [ -f "$dist/ssx.toml" ]; then
+    local saved
+    saved=$(sed -n 's/^[ \t]*game_data_root[ \t]*=[ \t]*"\(.*\)"[ \t\r]*$/\1/p' "$dist/ssx.toml" | head -n 1 | sed 's/\\\(["\\]\)/\1/g')
+    if [ -f "$saved" ]; then iso=$saved; fi
+  fi
   iso=$(realpath "$iso" 2>/dev/null) && [ -f "$iso" ] || fail "ISO not found: $iso"
   echo "Using $iso"
 }
 
 # What happens after the build, outside the container: settings, app menu entry, shader collection.
 finish() {
-# Point the game at the ISO so the first start needs no questions.
-if [ ! -f "$dist/ssx.toml" ]; then
-  printf '# SSX settings - written by the game. Edit in-game with F1.\ngame_data_root = "%s"\n' \
-    "$(printf '%s' "$iso" | sed 's/\\/\\\\/g; s/"/\\"/g')" > "$dist/ssx.toml"
-fi
+# Point the game at the ISO so the first start needs no questions; after a rebuild from an ISO that
+# moved, at its new place (issue #44).
+game_line="game_data_root = \"$(printf '%s' "$iso" | sed 's/\\/\\\\/g; s/"/\\"/g')\""
+{
+  if [ -f "$dist/ssx.toml" ]; then echo "$game_line"; grep -v '^[[:space:]]*game_data_root[[:space:]]*=' "$dist/ssx.toml" || true
+  else printf '# SSX settings - written by the game. Edit in-game with F1.\n%s\n' "$game_line"; fi
+} > "$dist/ssx.toml.new" && mv "$dist/ssx.toml.new" "$dist/ssx.toml"
 if [ -n "$portable" ] && [ ! -f "$dist/portable.txt" ]; then
   printf '%s\n' 'Saves, DLC and music are kept in the userdata folder here instead of ~/.local/share/ssx.' \
     'Delete this file to use ~/.local/share/ssx again.' > "$dist/portable.txt"
