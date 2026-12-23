@@ -278,8 +278,16 @@ $portable = "$root\tools\portable"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 function Get-ReleaseAsset($repo, $pattern) {
-    $release = Invoke-RestMethod "https://api.github.com/repos/$repo/releases/latest" -Headers @{ 'User-Agent' = 'ssx-recomp-builder' }
-    ($release.assets | Where-Object { $_.name -match $pattern } | Select-Object -First 1).browser_download_url
+    # The latest release, else the newest that has the file: LLVM 23.1.8 came without its Windows installer (SSX 3 #19).
+    foreach ($page in 'releases/latest', 'releases?per_page=20') {
+        $releases = Invoke-RestMethod "https://api.github.com/repos/$repo/$page" -Headers @{ 'User-Agent' = 'ssx-recomp-builder' }
+        foreach ($release in $releases) {
+            if ($release.prerelease) { continue }
+            $asset = $release.assets | Where-Object { $_.name -match $pattern } | Select-Object -First 1
+            if ($asset) { return $asset.browser_download_url }
+        }
+    }
+    throw "No Windows download found in the releases of github.com/$repo."
 }
 function Get-Download($url) {
     $file = Join-Path $env:TEMP ([IO.Path]::GetFileName($url))
@@ -561,11 +569,18 @@ if (-not $NoReGpu) {
     }
 }
 
-# Point the game at the ISO so the first start needs no questions.
+# Point the game at the ISO so the first start needs no questions; after a rebuild from a copy that
+# moved, at its new place (issue #44).
 $toml = "$root\dist\SSX\ssx.toml"
+$gameLine = 'game_data_root = "' + $Iso.Replace('\', '\\').Replace('"', '\"') + '"'
 if (-not (Test-Path $toml)) {
-    $isoEscaped = $Iso.Replace('\', '\\').Replace('"', '\"')
-    Set-Content $toml "# SSX settings - written by the game. Edit in-game with F1.`ngame_data_root = `"$isoEscaped`"" -Encoding ascii
+    Set-Content $toml "# SSX settings - written by the game. Edit in-game with F1.`n$gameLine" -Encoding ascii
+} elseif ($Iso -notmatch '[^\x20-\x7e]') {  # shortcut: other characters in the path: the old line stays, the game asks
+    $bytes = [Text.Encoding]::GetEncoding(28591)  # every other line keeps its bytes
+    $text = [IO.File]::ReadAllText($toml, $bytes)
+    $old = [regex]'(?m)^[ \t]*game_data_root[ \t]*=[^\r\n]*'
+    $text = if ($old.IsMatch($text)) { $old.Replace($text, $gameLine.Replace('$', '$$'), 1) } else { "$gameLine`n$text" }
+    [IO.File]::WriteAllText($toml, $text, $bytes)
 }
 
 # SSX's shaders for ReGPU's first-boot compile (issue #17): the game starts once, loads all its effects,
