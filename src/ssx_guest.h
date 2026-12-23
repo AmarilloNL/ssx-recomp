@@ -123,11 +123,12 @@
 #define SSX_MENU_DATA SSX_GUEST(0x838AB660u, 0x8388F3F0u)
 #define SSX_MENU_ID_CREDITS SSX_GUEST(552u, 571u)
 // The getter's callers that put the credits on screen (their return addresses), each handing the value to the
-// menus as above: the menus' refresh, the change above after a purchase, and (title update only) the update
-// of the credits shown at the top of the menus; the disc's adds the credits still to show to those shown,
-// without reading the profile.
+// menus as above: the menus' refresh, the change above after a purchase, the results screen's credits before
+// the drop (RESULT_MoneyPrevious), and (title update only) the update of the credits shown at the top of the
+// menus; the disc's adds the credits still to show to those shown, without reading the profile.
 #define SSX_CREDITS_SHOWN_REFRESH SSX_GUEST(0x82393A98u, 0x8239BCE8u)
 #define SSX_CREDITS_SHOWN_CHANGE SSX_GUEST(0x82402078u, 0x823DB5D8u)
+#define SSX_CREDITS_SHOWN_RESULTS SSX_GUEST(0x8251D74Cu, 0x824E7F64u)
 #define SSX_CREDITS_SHOWN_TOP SSX_GUEST(0u, 0x82585228u)
 // Rider levels (issue #43, ssx_cheats.cpp). The game's services object (*SSX_SERVICES_PTR): +72 its components
 // (GetComponent(id) at vtable +4), +3944 the profile (as the credits functions above get it), +3980 the rider

@@ -137,8 +137,9 @@ REX_HOOK_RAW(SSX_FN_BOOST_UPDATE) {
 
 // Everything is free. Every change to the profile's credits goes through one function (a purchase adds a
 // negative amount), which also updates the credits the menus show: with the cheat on, a purchase adds
-// nothing. The menus and stores read the credits through a getter that reports at least 9,999,999, so
-// everything is affordable, except the reads that put the credits on screen (SSX_CREDITS_SHOWN_*):
+// nothing. The menus and stores read the credits through a getter that reports at least 999,999,999, so
+// everything is affordable (boards can cost more than 10,000,000; it stays under the 1,000,000,000 the game
+// checks the credits for), except the reads that put the credits on screen (SSX_CREDITS_SHOWN_*):
 // those get the real ones, so the credits shown don't change. The store checks a price against the credits
 // shown, so with the cheat on that check always finds enough. Adding reads the profile itself, so the saved
 // credits stay the real ones (and rewards still add to them).
@@ -147,7 +148,7 @@ REX_HOOK_RAW(SSX_FN_BOOST_UPDATE) {
 // (on its own thread), the profile gets it through the game's own add, like a reward, and the menus their
 // new credits. It isn't counted as earned.
 namespace {
-constexpr int32_t kCheatCredits = 9999999;
+constexpr int32_t kCheatCredits = 999999999;
 constexpr uint32_t kGiftCredits = 1000000;
 std::atomic<int> credit_gifts{0};
 }  // namespace
@@ -187,7 +188,8 @@ REX_HOOK_RAW(SSX_FN_GET_CREDITS) {
   SSX_FN_GET_CREDITS_IMP(ctx, base);
   const uint32_t credits = ctx.r3.u32;
   const bool shown =
-      caller == SSX_CREDITS_SHOWN_REFRESH || caller == SSX_CREDITS_SHOWN_CHANGE || caller == SSX_CREDITS_SHOWN_TOP;
+      caller == SSX_CREDITS_SHOWN_REFRESH || caller == SSX_CREDITS_SHOWN_CHANGE ||
+      caller == SSX_CREDITS_SHOWN_RESULTS || caller == SSX_CREDITS_SHOWN_TOP;
   if (REXCVAR_GET(ssx_cheat_infinite_credits) && !shown && int32_t(credits) < kCheatCredits) ctx.r3.u64 = kCheatCredits;
   if (const uint32_t menus = gifts ? REX_LOAD_U32(SSX_MENU_DATA) : 0) {
     const PPCContext got = ctx;
