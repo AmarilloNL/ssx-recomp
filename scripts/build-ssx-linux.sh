@@ -90,9 +90,10 @@ pick_iso() {
   fi
   # A launcher passes the place the ISO was at when it was picked; if it moved since, the one the game
   # was last set to is used (issue #44).
-  if [ ! -f "$iso" ] && [ -f "$dist/ssx.toml" ]; then
+  if [ ! -f "$iso" ]; then
     local saved
-    saved=$(sed -n 's/^[ \t]*game_data_root[ \t]*=[ \t]*"\(.*\)"[ \t\r]*$/\1/p' "$dist/ssx.toml" | head -n 1 | sed 's/\\\(["\\]\)/\1/g')
+    saved=$(sed -n 's/^[ \t]*game_data_root[ \t]*=[ \t]*"\(.*\)"[ \t\r]*$/\1/p' "$dist/ssx.toml" 2>/dev/null | head -n 1 | sed 's/\\\(["\\]\)/\1/g')
+    [ -f "$saved" ] || saved=$(cat "$dist/game-path.txt" 2>/dev/null)  # a launcher can put the old place in ssx.toml
     if [ -f "$saved" ]; then iso=$saved; fi
   fi
   iso=$(realpath "$iso" 2>/dev/null) && [ -f "$iso" ] || fail "ISO not found: $iso"
@@ -108,6 +109,7 @@ game_line="game_data_root = \"$(printf '%s' "$iso" | sed 's/\\/\\\\/g; s/"/\\"/g
   if [ -f "$dist/ssx.toml" ]; then echo "$game_line"; grep -v '^[[:space:]]*game_data_root[[:space:]]*=' "$dist/ssx.toml" || true
   else printf '# SSX settings - written by the game. Edit in-game with F1.\n%s\n' "$game_line"; fi
 } > "$dist/ssx.toml.new" && mv "$dist/ssx.toml.new" "$dist/ssx.toml"
+printf '%s' "$iso" > "$dist/game-path.txt"  # the port's own copy of it: launchers write in ssx.toml
 if [ -n "$portable" ] && [ ! -f "$dist/portable.txt" ]; then
   printf '%s\n' 'Saves, DLC and music are kept in the userdata folder here instead of ~/.local/share/ssx.' \
     'Delete this file to use ~/.local/share/ssx again.' > "$dist/portable.txt"

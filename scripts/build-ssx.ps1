@@ -582,6 +582,8 @@ if (-not (Test-Path $toml)) {
     $text = if ($old.IsMatch($text)) { $old.Replace($text, $gameLine.Replace('$', '$$'), 1) } else { "$gameLine`n$text" }
     [IO.File]::WriteAllText($toml, $text, $bytes)
 }
+# And in a file of the port's own: a launcher can put the old place back in ssx.toml (issue #44).
+[IO.File]::WriteAllText("$root\dist\SSX\game-path.txt", $Iso)
 
 # SSX's shaders for ReGPU's first-boot compile (issue #17): the game starts once, loads all its effects,
 # writes static-shaders.bin beside ssx.exe and quits (about 15 s). Without the file ReGPU compiles each

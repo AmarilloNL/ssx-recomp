@@ -551,8 +551,24 @@ static class Install {
   }
 
   // The game's settings point at the copy it was built from: the setup suggests it again when
-  // updating. Null if there is none.
+  // updating. A launcher may have put an old place there (issue #44): then the one in game-path.txt,
+  // which the build and the game's own file picker write. Null if neither is there.
   public static string IsoOf(string folder) {
+    string iso = TomlIso(folder);
+    if (iso != null) return iso;
+    try { return GameCopy(File.ReadAllText(Path.Combine(GameDir(folder), "game-path.txt")).Trim()); }
+    catch (Exception) { return null; }
+  }
+
+  // The disc image or the extracted disc's default.xex, null if the path isn't a copy of the game.
+  static string GameCopy(string path) {
+    if (Directory.Exists(path)) path = Path.Combine(path, "default.xex");
+    return (path.EndsWith(".iso", StringComparison.OrdinalIgnoreCase) ||
+            Path.GetFileName(path).Equals("default.xex", StringComparison.OrdinalIgnoreCase)) && IsGameCopy(path)
+               ? path : null;
+  }
+
+  static string TomlIso(string folder) {
     try {
       string toml = Path.Combine(GameDir(folder), "ssx.toml");
       if (!File.Exists(toml)) return null;
@@ -562,10 +578,7 @@ static class Install {
         // A TOML string escapes \ and ", but take a path written without escapes as well.
         string raw = m.Groups[1].Value, path = Regex.Replace(raw, "\\\\([\\\\\"])", "$1");
         if (!IsGameCopy(path)) path = raw;
-        if (Directory.Exists(path)) path = Path.Combine(path, "default.xex");
-        return (path.EndsWith(".iso", StringComparison.OrdinalIgnoreCase) ||
-                Path.GetFileName(path).Equals("default.xex", StringComparison.OrdinalIgnoreCase)) && IsGameCopy(path)
-                   ? path : null;
+        return GameCopy(path);
       }
     } catch (Exception) { }
     return null;

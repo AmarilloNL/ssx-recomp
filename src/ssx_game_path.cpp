@@ -1,14 +1,16 @@
 // ssx - find the user's SSX game data: an extracted disc folder or the .iso.
 //
-// Order: the saved/--game_data_root path, a "game" folder next to the exe, an
-// .iso next to the exe, then a file picker. The pick is saved to ssx.toml. A folder counts only
-// as the whole extracted disc (default.xex and data0.big).
+// Order: the saved/--game_data_root path, the one in game-path.txt, a "game" folder next to the exe,
+// an .iso next to the exe, then a file picker. The pick is saved to ssx.toml and game-path.txt. A folder
+// counts only as the whole extracted disc (default.xex and data0.big).
 
 #include "ssx_game_path.h"
 
 #include <algorithm>
 #include <cstdlib>
 #include <cwctype>
+#include <fstream>
+#include <iterator>
 #include <string>
 
 #ifdef _WIN32
@@ -113,6 +115,23 @@ fs::path Validate(fs::path p) {
   return {};
 }
 
+// The copy the game was last built from or that was last picked, in UTF-8. Launchers write the place they
+// know into ssx.toml at every start, also after the copy moved (issue #44); they leave this file alone.
+constexpr const char* kLastGameFile = "game-path.txt";
+
+fs::path LastGame(const fs::path& folder) {
+  std::ifstream in(folder / kLastGameFile, std::ios::binary);
+  std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) text.pop_back();
+  return fs::path(std::u8string(text.begin(), text.end()));
+}
+
+void SaveLastGame(const fs::path& folder, const fs::path& game) {
+  const std::u8string text = game.u8string();
+  std::ofstream(folder / kLastGameFile, std::ios::binary | std::ios::trunc)
+      .write(reinterpret_cast<const char*>(text.data()), std::streamsize(text.size()));
+}
+
 #ifdef _WIN32
 fs::path PickWithDialog() {
   fs::path result;
@@ -171,6 +190,11 @@ std::optional<fs::path> SsxLocateGame(const fs::path& exe_dir, const fs::path& c
   fs::path found = Validate(saved);
   if (!found.empty()) return found;  // from ssx.toml or --game_data_root; nothing to save
   const bool saved_incomplete = !saved.empty() && !XexFolder(saved).empty();
+  found = Validate(LastGame(config_path.parent_path()));
+  if (!found.empty()) {
+    REXLOG_INFO("ssx.toml's game_data_root isn't there ({}): using {}", saved, kLastGameFile);
+    return found;
+  }
   found = Validate(exe_dir / "game");
   if (found.empty()) {
     std::error_code ec;
@@ -203,6 +227,7 @@ std::optional<fs::path> SsxLocateGame(const fs::path& exe_dir, const fs::path& c
   }
   rex::cvar::SetFlagByName("game_data_root", found.string());
   SsxSaveConfig(config_path);
+  SaveLastGame(config_path.parent_path(), found);
   return found;
 }
 
