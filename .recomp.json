@@ -1,0 +1,15 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "SSX",
+  "wikidata": "Q772482",
+  "system": "Xbox 360",
+  "type": "recomp",
+  "original": { "region": "USA", "serial": "EA-2413" },
+  "status": "released",
+  "targets": ["Windows", "Linux"],
+  "toolchain": "ReXGlue",
+  "approach": "Static recompilation to x86-64, built on the player's own PC from their own disc",
+  "maintainers": [{ "name": "AmarilloNL", "link": "https://github.com/AmarilloNL" }],
+  "links": [{ "label": "Discord", "url": "https://discord.gg/5GyEyDJ8BX" }],
+  "launchers": [{ "path": "recomplauncher.json" }]
+}
