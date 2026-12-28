@@ -3,7 +3,7 @@
 # CMake's own install rules, plus AMD's signed amd_fidelityfx_dx12.dll. Needs git, cmake,
 # ninja, clang 20+ and the VS Build Tools.
 # Usage: powershell -ExecutionPolicy Bypass -File scripts\build-sdk-package.ps1 [-Out file.zip]
-param([string]$Out = "$PSScriptRoot\..\tools\rexglue-sdk-ssx-10.zip")
+param([string]$Out = "$PSScriptRoot\..\tools\rexglue-sdk-ssx-11.zip")
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..").Path
 $SdkRepo = 'https://github.com/rexglue/rexglue-sdk.git'
@@ -36,7 +36,7 @@ foreach ($repo in $repos) {
     }
 }
 
-foreach ($patch in Get-ChildItem "$root\patches\*.patch" | Sort-Object Name) {
+foreach ($patch in Get-ChildItem "$root\patches\rexglue-*.patch" | Sort-Object Name) {
     git -C $src apply --ignore-whitespace $patch.FullName; Check "applying $($patch.Name)"
 }
 # The SDK's install step registers itself in the user's CMake package registry; not wanted
@@ -46,8 +46,16 @@ $text = Get-Content $install -Raw
 $i = $text.IndexOf('install(CODE [[')
 if ($i -ge 0) { Set-Content $install ($text.Substring(0, $i) + $text.Substring($text.IndexOf(']])', $i) + 3)) -NoNewline }
 
+# The SDK fetches FidelityFX from rexglue/FidelityFX-SDK, which is gone; AMD's repository still has
+# the same commit, but on no branch, so CMake's own clone can't reach it.
+$ffx = "$src\out\build\win-amd64\_deps\fidelityfx-src"
+New-Item -ItemType Directory -Force $ffx | Out-Null
+git -C $ffx init -q
+git -C $ffx fetch -q --depth 1 https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK.git eee08db1688ac3d1275a70b728f4a8ba22914213; Check 'fetching FidelityFX'
+git -C $ffx checkout -q FETCH_HEAD; Check 'FidelityFX checkout'
+
 Push-Location $src
-cmake --preset win-amd64 -DREXGLUE_ENABLE_FIDELITYFX=ON; Check 'configure'
+cmake --preset win-amd64 -DREXGLUE_ENABLE_FIDELITYFX=ON "-DFETCHCONTENT_SOURCE_DIR_FIDELITYFX=$($ffx -replace '\\', '/')"; Check 'configure'
 cmake --build --preset win-amd64-release; Check 'build'
 cmake --install out/build/win-amd64 --config Release --prefix $stage; Check 'install'
 Pop-Location

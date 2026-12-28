@@ -42,9 +42,9 @@ $ExpectedXexpSha256 = 'C0F52BEE35602A0FE2AEF8E39D2856C2063BDA6B9F6E7F12A4B4EAA75
 $ExpectedPatch0Sha256 = 'AA087BCA90D458FAA865B388AFD969510A6138E3C32E633E4E84B3181CBEC752'
 # An earlier update (0.0.1.2), which 0.0.3.2 contains.
 $OlderXexpSha256 = '3ED16A2D3590277EF6277BD726AF7C035AB6303D624C12F01000F9A4F1D14344'
-# ReXGlue SDK commit bd833a2ab69d305f99ddf57418fc38ffec8af93d + patches 0001-0015, Release.
-$SdkPackage = 'sdk-10'
-$SdkPackageUrl = "https://github.com/AmarilloNL/ssx-recomp/releases/download/$SdkPackage/rexglue-sdk-ssx-10.zip"
+# ReXGlue SDK commit bd833a2ab69d305f99ddf57418fc38ffec8af93d + patches\rexglue-*, Release.
+$SdkPackage = 'sdk-11'
+$SdkPackageUrl = "https://github.com/AmarilloNL/ssx-recomp/releases/download/$SdkPackage/rexglue-sdk-ssx-11.zip"
 # The ReGPU renderer, prebuilt against that SDK package by scripts\build-regpu-package.ps1 (no game code).
 $ReGpuPackage = 'regpu-7'
 $ReGpuPackageUrl = "https://github.com/AmarilloNL/ssx-recomp/releases/download/$ReGpuPackage/rexgpu-regpu-7.zip"
