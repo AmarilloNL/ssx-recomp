@@ -508,6 +508,11 @@ if (-not (Test-Path "$sdk\.version") -or (Get-Content "$sdk\.version") -ne $SdkP
     # recompiler (which may carry its bugs) is removed to be generated again.
     Remove-Item "$root\generated\default" -Recurse -Force -ErrorAction SilentlyContinue
 } else { Step "ReXGlue SDK already downloaded" }
+# A zip keeps its files' local time without a time zone: west of where the package was made, its files
+# can be dated later than this PC's clock for a few hours, and ninja then re-runs CMake for ever
+# ("manifest 'build.ninja' still dirty after 100 tries", issue #47). Nothing in it may be newer than now.
+$now = Get-Date
+Get-ChildItem $sdk -Recurse -File | Where-Object { $_.LastWriteTime -gt $now } | ForEach-Object { $_.LastWriteTime = $now }
 # The recompiler and the game read their own paths in the PC's ANSI code page, so in a folder
 # with other characters, like a Cyrillic user name, the recompiler can't open the project and
 # the game crashes at start (issue #15). There both run in UTF-8, set in their manifests; the
