@@ -1,0 +1,104 @@
+diff --git a/include/rex/audio/xma/context.h b/include/rex/audio/xma/context.h
+index 8426798..d84ea8d 100644
+--- a/include/rex/audio/xma/context.h
++++ b/include/rex/audio/xma/context.h
+@@ -251,7 +251,9 @@ class XmaContext {
+   uint8_t* GetCurrentInputBuffer(XMA_CONTEXT_DATA* data);
+ 
+   void Decode(XMA_CONTEXT_DATA* data);
+-  void Consume(memory::RingBuffer* output_rb, const XMA_CONTEXT_DATA* data);
++  // Returns whether anything was written.
++  bool Consume(memory::RingBuffer* output_rb, const XMA_CONTEXT_DATA* data);
++  bool FlushCarry(memory::RingBuffer* output_rb, const XMA_CONTEXT_DATA* data);
+   void UpdateLoopStatus(XMA_CONTEXT_DATA* data);
+   void ClearLocked(XMA_CONTEXT_DATA* data);
+   void ResetDecoderState();
+diff --git a/src/audio/xma_context.cpp b/src/audio/xma_context.cpp
+index 11b83be..51cbebd 100644
+--- a/src/audio/xma_context.cpp
++++ b/src/audio/xma_context.cpp
+@@ -132,18 +132,23 @@ bool XmaContext::Work() {
+     return true;
+   }
+ 
++  bool wrote = false;
+   while (remaining_subframe_blocks_in_output_buffer_ >= minimum_subframe_decode_count) {
+     Decode(&data);
+-    Consume(&output_rb, &data);
++    wrote |= Consume(&output_rb, &data);
+ 
+     if (!data.IsAnyInputBufferValid() || data.error_status == 4) {
+       break;
+     }
+   }
+ 
++  wrote |= FlushCarry(&output_rb, &data);
++
+   data.output_buffer_write_offset = output_rb.write_offset() / kOutputBytesPerBlock;
+ 
+-  if (output_rb.empty()) {
++  // Offsets meeting means full only if this pass wrote. Clearing the flag after a pass that wrote
++  // nothing (a stream's first block only fills the carry) made titles play the stale buffer.
++  if (wrote && output_rb.empty()) {
+     data.output_buffer_valid = 0;
+   }
+ 
+@@ -422,9 +427,9 @@ void XmaContext::StoreContextMerged(const XMA_CONTEXT_DATA& data,
+   fresh.Store(context_ptr);
+ }
+ 
+-void XmaContext::Consume(memory::RingBuffer* output_rb, const XMA_CONTEXT_DATA* data) {
++bool XmaContext::Consume(memory::RingBuffer* output_rb, const XMA_CONTEXT_DATA* data) {
+   if (!current_frame_remaining_subframes_) {
+-    return;
++    return false;
+   }
+ 
+   if (loop_frame_output_limit_ > 0) {
+@@ -435,7 +440,7 @@ void XmaContext::Consume(memory::RingBuffer* output_rb, const XMA_CONTEXT_DATA*
+       remaining_subframe_blocks_in_output_buffer_ -= data->output_buffer_padding;
+       current_frame_remaining_subframes_ = 0;
+       loop_frame_output_limit_ = 0;
+-      return;
++      return false;
+     }
+   }
+ 
+@@ -466,6 +471,37 @@ void XmaContext::Consume(memory::RingBuffer* output_rb, const XMA_CONTEXT_DATA*
+ 
+   remaining_subframe_blocks_in_output_buffer_ -= subframes_to_write + headroom;
+   current_frame_remaining_subframes_ -= subframes_to_write;
++  return true;
++}
++
++// Each block's tail waits in carry_frame_ for the next one. A stream's last block has no next one:
++// hand it out once the input is gone and the title is down to its last frame of output.
++bool XmaContext::FlushCarry(memory::RingBuffer* output_rb, const XMA_CONTEXT_DATA* data) {
++  const int32_t frame_blocks = (kBytesPerFrameChannel / kOutputBytesPerBlock) << data->is_stereo;
++  const int32_t buffered_blocks = static_cast<int32_t>(data->output_buffer_block_count) -
++                                  remaining_subframe_blocks_in_output_buffer_;
++  if (!carry_valid_ || current_frame_remaining_subframes_ || data->IsAnyInputBufferValid() ||
++      buffered_blocks > frame_blocks ||
++      remaining_subframe_blocks_in_output_buffer_ < frame_blocks) {
++    return false;
++  }
++
++  const size_t pad_bytes = (kDecoderStartPadding * kBytesPerSample) << data->is_stereo;
++  const size_t carry_bytes = (kBytesPerFrameChannel << data->is_stereo) - pad_bytes;
++  std::memcpy(raw_frame_.data(), carry_frame_.data(), carry_bytes);
++  std::memset(raw_frame_.data() + carry_bytes, 0, pad_bytes);
++  carry_valid_ = false;
++  loop_frame_output_limit_ = pending_output_limit_;
++  current_frame_remaining_subframes_ =
++      frame_blocks - std::min<int32_t>(pending_start_skip_, frame_blocks);
++
++  const int32_t minimum_blocks = std::max(static_cast<uint32_t>(1), data->subframe_decode_count);
++  bool wrote = false;
++  while (remaining_subframe_blocks_in_output_buffer_ >= minimum_blocks &&
++         Consume(output_rb, data)) {
++    wrote = true;
++  }
++  return wrote;
+ }
+ 
+ int XmaContext::PrepareDecoder(int sample_rate, bool is_two_channel) {
