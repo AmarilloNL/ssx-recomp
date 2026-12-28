@@ -7,6 +7,10 @@
 // aspect is set through two setters (perspective and orthographic-style, called with the screen's
 // width over height): a 16:9 one gets the wider aspect here, so the game itself draws and culls the
 // wider view.
+//
+// The menus' and the race's markers (the globe's range names, ...) are placed with cameras of their own,
+// made for "16 by 9" instead of a screen size, on the HUD that stays 16:9: those aren't widened, or the
+// markers move towards the middle and the globe picks the wrong range (#46).
 
 #include <cmath>
 
@@ -20,8 +24,9 @@ REXCVAR_DEFINE_DOUBLE(ssx_view_wide, 1.0, "SSX",
                       "Set by the renderer, not saved: the drawing size's width over 16:9's for its height");
 
 namespace {
-// f1 field of view, f2 aspect, f3 near, f4 far.
+// f1 field of view, f2 aspect, f3 near, f4 far; r4 and r5 still the size update's width and height.
 void Widen(PPCContext& ctx) {
+  if (ctx.r4.s32 == 16 && ctx.r5.s32 == 9) return;
   const double wide = REXCVAR_GET(ssx_view_wide);
   if (wide > 1.001 && std::fabs(ctx.f2.f64 - 16.0 / 9.0) < 0.01) ctx.f2.f64 *= wide;
 }
