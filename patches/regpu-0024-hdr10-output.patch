@@ -1,0 +1,794 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 01eee77..35a8943 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -84,6 +84,10 @@ add_custom_command(OUTPUT "${REGPU_GENERATED}/fsr1_cs.h"
+             EasuMain,RcasMain,DepthCopyMain,GammaMain,EnhanceMain "${REGPU_FFX}/api/internal/gpu" "${REGPU_FFX}/upscalers/fsr3/include/gpu/fsr1"
+     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/gpu/fsr1.hlsl" "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_hlsl.py")
+ list(APPEND REGPU_SOURCES "${REGPU_GENERATED}/fsr1_cs.h")
++add_custom_command(OUTPUT "${REGPU_GENERATED}/hdr_cs.h"
++    COMMAND ${REGPU_EMBED_HLSL} "${CMAKE_CURRENT_SOURCE_DIR}/src/gpu/hdr.hlsl" "${REGPU_GENERATED}/hdr_cs.h" HdrMain
++    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/gpu/hdr.hlsl" "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_hlsl.py")
++list(APPEND REGPU_SOURCES "${REGPU_GENERATED}/hdr_cs.h")
+ 
+ add_library(regpu STATIC ${REGPU_SOURCES})
+ target_include_directories(regpu PUBLIC include ${REGPU_GUEST_INCLUDES})
+diff --git a/include/regpu/regpu.h b/include/regpu/regpu.h
+index 554e5d0..6d185f1 100644
+--- a/include/regpu/regpu.h
++++ b/include/regpu/regpu.h
+@@ -207,4 +207,27 @@ void SetFrameLimit(uint32_t maxFps, bool vsync);
+ // that many samples at most (2-16) for every wrapping linear fetch. Applies to the 2D pixel fetches of
+ // REGPU_LEAN_FETCH (its sampler table); others keep their samplers.
+ void SetAnisotropy(int maxAnisotropy);
++// HDR10 output (Windows), changed while the game runs. On only while the window is on a display that
++// Windows shows in HDR; else the normal 8-bit output. The picture stays the title's, at SDR white; with
++// SetHdrShaders its highlights are raised above it.
++struct HdrOutput
++{
++    bool on = false;
++    float whiteNits = 0;   // SDR white (HUD, menus, films, the picture); 0: Windows' SDR content brightness
++    float peakNits = 0;    // the brightest a highlight gets; 0: what the display reports
++    float start = 1.5f;    // exposed scene brightness where highlights begin to rise
++    float strength = 1.0f; // how fast they rise (0: not at all)
++};
++void SetHdr(const HdrOutput& hdr);
++// The title's pixel shaders the highlights are found by: its tone map (t0 the HDR scene as a square root,
++// t1 the luminance chain, c0.x the exposure factor, c1.x the chain's level, c255.x the log scale) and the
++// one that copies the finished 3D view to the 1280-wide screen. Without them HDR shows the plain picture.
++void SetHdrShaders(uint64_t toneMap, uint64_t copy);
++// What the output does now, for the host's overlay: whether the back buffer is HDR10, and SDR white.
++struct HdrState
++{
++    bool on = false;
++    float whiteNits = 0, peakNits = 0;
++};
++HdrState GetHdrState();
+ } // namespace regpu
+diff --git a/src/gpu/hdr.hlsl b/src/gpu/hdr.hlsl
+new file mode 100644
+index 0000000..70d2c09
+--- /dev/null
++++ b/src/gpu/hdr.hlsl
+@@ -0,0 +1,118 @@
++// HDR10 output (renderer.cpp HdrFrontBuffer): the finished 8-bit frame in linear light at the desktop's
++// SDR white, with the highlights the title's tone map flattened raised towards the display's peak.
++//
++// The frame itself stays the title's: its tone map, bloom, colour table and HUD. How far a pixel goes
++// above white is worked out again from the title's HDR scene and exposure, which its tone map read.
++// Where the frame no longer shows the tone-mapped picture (the HUD, a menu, a film) nothing is raised.
++cbuffer Constants : register(b0)
++{
++    uint2 size;          // the frame
++    uint boost;          // 1: scene, exposure and picture are bound
++    uint sceneSwizzle;   // the fetches' component selects, 3 bits each
++    float2 pictureShare; // the declared image inside its (wider) texture
++    float2 sceneShare;
++    uint pictureSwizzle, exposureSwizzle;
++    float exposureMip;
++    float sceneScale;    // 2^exponent adjust of the scene's fetch
++    float exposureScale; // the same for the exposure's
++    float exposureFactor; // the tone map's own constant
++    float averageLog;     // the exposure texture holds log2(average) / this
++    float whiteNits;     // SDR white
++    float peakRatio;     // the display's peak / SDR white
++    float start;         // exposed scene brightness where the raise begins (SSX: 3 is the tone map's white)
++    float strength;
++};
++Texture2D<float4> shown : register(t0);    // the frame as it would be shown (after the display gamma)
++Texture2D<float4> front : register(t1);    // the front buffer as resolved
++Texture2D<float4> picture : register(t2);  // the 3D view after post-processing, before it is copied to the screen
++Texture2D<float4> scene : register(t3);    // the HDR scene (its square root)
++Texture2D<float4> exposure : register(t4); // the luminance chain
++RWTexture2D<float4> dst : register(u0);
++SamplerState linearClamp : register(s0);
++
++float4 Select(float4 v, uint swizzle)
++{
++    float4 r;
++    [unroll] for (uint c = 0; c < 4; c++)
++    {
++        const uint sel = (swizzle >> (3 * c)) & 7u;
++        r[c] = sel == 0u ? v.x : sel == 1u ? v.y : sel == 2u ? v.z : sel == 3u ? v.w : sel == 5u ? 1.0 : 0.0;
++    }
++    return r;
++}
++
++float3 Picture(float2 uv, float2 texel)
++{
++    return Select(picture.SampleLevel(linearClamp, clamp(uv, 0.5 * texel, pictureShare - 0.5 * texel), 0), pictureSwizzle).rgb;
++}
++
++// How much of the tone-mapped picture is left at this pixel: 0 under the HUD, 1 where the frame is the
++// picture (a fade or a vignette that only darkens it still is).
++float PictureShown(uint2 p, float2 at)
++{
++    float w, h;
++    picture.GetDimensions(w, h);
++    const float2 texel = 1.0 / float2(w, h), uv = at * pictureShare;
++    const float3 s = Picture(uv, texel);
++    float3 lo = s, hi = s;
++    // (The neighbours: the copy to the screen may filter a hard edge a little differently.)
++    static const float2 around[4] = { float2(-1, 0), float2(1, 0), float2(0, -1), float2(0, 1) };
++    [unroll] for (uint i = 0; i < 4; i++)
++    {
++        const float3 n = Picture(uv + around[i] * texel, texel);
++        lo = min(lo, n);
++        hi = max(hi, n);
++    }
++    const float3 f = front.Load(int3(p, 0)).rgb;
++    const float dim = clamp(dot(f, s) / max(dot(s, s), 1e-4), 0.0, 1.0);
++    const float3 off = max(lo * dim - f, f - hi * dim);
++    const float same = 1.0 - smoothstep(0.02, 0.06, max(off.r, max(off.g, off.b)));
++    // Only where the picture is still bright: something dark drawn over a highlight before the copy
++    // (ice, a sprite) isn't in the scene texture.
++    return same * smoothstep(0.75, 0.95, max(f.r, max(f.g, f.b)));
++}
++
++// The scene's brightness after the title's exposure: what its tone map took as input.
++float Exposed(float2 at)
++{
++    float w, h;
++    scene.GetDimensions(w, h);
++    const float2 half_ = 0.5 / float2(w, h);
++    const float3 root = max(Select(scene.SampleLevel(linearClamp, clamp(at * sceneShare, half_, sceneShare - half_), 0), sceneSwizzle).rgb * sceneScale, 0.0);
++    const float average = Select(exposure.SampleLevel(linearClamp, float2(0.5, 0.5), exposureMip), exposureSwizzle).y * exposureScale;
++    return dot(root * root, float3(0.2126, 0.7152, 0.0722)) * exposureFactor / max(exp2(averageLog * average), 1.0);
++}
++
++// 1 up to `start`, then a smooth rise that levels off at the display's peak.
++float Raise(float x)
++{
++    const float span = peakRatio - 1.0;
++    if (span <= 0.0 || start <= 0.0)
++        return 1.0;
++    const float over = max(x / start - 1.0, 0.0);
++    return 1.0 + span * (1.0 - exp(-strength * over * over / (over + 1.0) / span));
++}
++
++// Linear BT.709 in nits to HDR10: BT.2020 primaries, ST 2084.
++float3 ToHdr10(float3 nits)
++{
++    const float3 c = float3(dot(nits, float3(0.627404, 0.329283, 0.043313)), dot(nits, float3(0.069097, 0.919540, 0.011362)),
++        dot(nits, float3(0.016391, 0.088013, 0.895595)));
++    const float3 y = pow(saturate(c / 10000.0), 0.1593017578125);
++    return pow((0.8359375 + 18.8515625 * y) / (1.0 + 18.6875 * y), 78.84375);
++}
++
++[numthreads(8, 8, 1)]
++void HdrMain(uint3 id : SV_DispatchThreadID)
++{
++    if (any(id.xy >= size))
++        return;
++    const float3 c = saturate(shown.Load(int3(id.xy, 0)).rgb);
++    float3 light = pow(c, 2.2); // (an SDR screen's curve, which the picture was made for)
++    if (boost != 0u)
++    {
++        const float2 at = (float2(id.xy) + 0.5) / float2(size);
++        light *= 1.0 + (Raise(Exposed(at)) - 1.0) * PictureShown(id.xy, at);
++    }
++    dst[id.xy] = float4(ToHdr10(light * whiteNits), 1.0);
++}
+diff --git a/src/gpu/renderer.cpp b/src/gpu/renderer.cpp
+index 810e7cb..4a6a816 100644
+--- a/src/gpu/renderer.cpp
++++ b/src/gpu/renderer.cpp
+@@ -40,6 +40,7 @@
+ #include "gpu/fsr3.h"
+ #include "gpu/recorded_list.h"
+ #include "fsr1_cs.h"
++#include "hdr_cs.h"
+ #include <DirectXPackedVector.h>
+ #include "live_switch.h"
+ #include "settings.h"
+@@ -709,6 +710,75 @@ void regpu::SetOutputSize(uint32_t width, uint32_t height)
+     if (width && height)
+         g_outputRequest.store(uint64_t(width) << 32 | height, std::memory_order_relaxed);
+ }
++
++// ---- HDR10 output: its settings (any thread) and state ----
++namespace
++{
++std::mutex g_hdrMutex;
++regpu::HdrOutput g_hdrSettings; // regpu::SetHdr
++std::atomic<bool> g_hdrWanted{ false };
++std::atomic<uint64_t> g_hdrToneMap{ 0 }, g_hdrCopy{ 0 }; // regpu::SetHdrShaders
++
++// SDR white and the peak in nits: the settings', else what Windows and the display say (a peak of at most
++// five times white then: more no longer looks like the title's picture).
++void HdrLevels(const regpu::HdrOutput& s, float& white, float& peak)
++{
++    const DisplayHdr display = PresenterDisplayHdr();
++    white = s.whiteNits > 0 ? s.whiteNits : display.whiteNits > 0 ? display.whiteNits : 203.0f;
++    white = std::clamp(white, 40.0f, 1000.0f);
++    peak = s.peakNits > 0 ? s.peakNits : std::min(display.peakNits > 0 ? display.peakNits : 1000.0f, white * 5.0f);
++    peak = std::clamp(peak, white, 10000.0f);
++}
++
++// What the title's tone map read this frame, and the finished 3D view it copied to the screen
++// (NoteHdrDraw): what HdrFrontBuffer raises the highlights with.
++struct HdrSources
++{
++    struct Image
++    {
++        ComPtr<ID3D12Resource> resource;
++        float share[2] = { 1, 1 }; // the declared image's share of the texture
++        uint32_t swizzle = 0x688;
++        float scale = 1;           // 2^exponent adjust
++    };
++    uint64_t toneMapFrame = ~0ull, copyFrame = ~0ull;
++    uint32_t width = 0, height = 0; // the 3D view, in game pixels
++    Image scene, exposure, picture;
++    float exposureFactor = 0, exposureMip = 0, averageLog = 0;
++} g_hdr;
++ComPtr<ID3D12RootSignature> g_hdrRoot;
++ComPtr<ID3D12PipelineState> g_hdrPipeline;
++bool g_hdrTried = false;
++ComPtr<ID3D12Resource> g_hdrOut; // the HDR10 frame (a shader resource between frames: HoldPresent shows it again)
++}
++
++void regpu::SetHdr(const HdrOutput& hdr)
++{
++    std::lock_guard lock(g_hdrMutex);
++    g_hdrSettings = hdr;
++    g_hdrWanted.store(hdr.on, std::memory_order_relaxed);
++}
++
++void regpu::SetHdrShaders(uint64_t toneMap, uint64_t copy)
++{
++    g_hdrToneMap = toneMap;
++    g_hdrCopy = copy;
++}
++
++regpu::HdrState regpu::GetHdrState()
++{
++    HdrState state;
++    state.on = PresenterHdr();
++    HdrOutput s;
++    {
++        std::lock_guard lock(g_hdrMutex);
++        s = g_hdrSettings;
++    }
++    if (s.on)
++        HdrLevels(s, state.whiteNits, state.peakNits);
++    return state;
++}
++
+ uint32_t RendererLastFrameDraws() { return g_lastFrameDraws.load(std::memory_order_relaxed); }
+ namespace
+ {
+@@ -2147,6 +2217,28 @@ void ApplyOutputSize()
+     Log("renderer: output %ux%u (live)", OutputWidth(), OutputHeight());
+ }
+ 
++// HDR10 output on or off (regpu::SetHdr, and whether the window's display is in HDR), at the start of a
++// frame like ApplyOutputSize. Not before the first frame of the title: the boot screen is 8-bit.
++void ReleaseHeldFrame();
++bool HasHeldFrame();
++void ApplyHdrMode()
++{
++    static uint64_t retryFrame = 0;
++    if (!g_r.ok || g_r.frame < retryFrame || (!g_hdrWanted.load(std::memory_order_relaxed) && !PresenterHdr()))
++        return;
++    const bool want = g_hdrWanted.load(std::memory_order_relaxed) && PresenterDisplayHdr().on;
++    if (want == PresenterHdr() || (want && !HasHeldFrame()))
++        return;
++    if (const UINT64 last = g_r.nextFence - 1; g_r.fence->GetCompletedValue() < last)
++    {
++        g_r.fence->SetEventOnCompletion(last, g_r.fenceEvent);
++        WaitForSingleObject(g_r.fenceEvent, INFINITE);
++    }
++    ReleaseHeldFrame(); // (its format no longer fits the back buffers)
++    if (!PresenterSetHdr(want))
++        retryFrame = g_r.frame + 600;
++}
++
+ void TransitionColor(D3D12_RESOURCE_STATES to);
+ 
+ // Gets (creating on first use) the host surface for an EDRAM base.
+@@ -2420,6 +2512,7 @@ void BeginFrameIfNeeded()
+     }
+     f.garbage.clear();
+     ApplyOutputSize(); // (a new resolution: between frames)
++    ApplyHdrMode();
+     void FinishDeferredWritebacks(UINT frameIndex);
+     FinishDeferredWritebacks(UINT(&f - g_r.frames)); // this slot's previous frame has completed
+     static LiveSwitch perf("REGPU_PERF");
+@@ -6912,6 +7005,17 @@ std::atomic<bool> g_gammaPwlSet{ false };
+ ComPtr<ID3D12Resource> g_gammaOut;
+ ComPtr<ID3D12Resource> g_enhanceOut; // enhanced lighting output (Settings::enhance)
+ 
++struct HdrConstants // hdr.hlsl
++{
++    uint32_t size[2], boost, sceneSwizzle;
++    float pictureShare[2], sceneShare[2];
++    uint32_t pictureSwizzle, exposureSwizzle;
++    float exposureMip, sceneScale;
++    float exposureScale, exposureFactor, averageLog, whiteNits;
++    float peakRatio, start, strength;
++};
++static_assert(sizeof(HdrConstants) == 76);
++
+ // Returns the graded copy of `image` (in COPY_SOURCE state), or null to show it as is. `pwl`: the
+ // front buffer is k_2_10_10_10, so the display uses the PWL ramp. REGPU_NO_GAMMA_PWL=1: always the table.
+ ID3D12Resource* GradeFrontBuffer(ID3D12Resource* image, bool pwl)
+@@ -7064,6 +7168,217 @@ ID3D12Resource* EnhanceFrontBuffer(ID3D12Resource* image)
+     return g_enhanceOut.Get();
+ }
+ 
++// ---- HDR10 output ----------------------------------------------------------------------
++// The frame stays the title's 8-bit one, shown at SDR white. Its tone map flattened everything over a
++// certain brightness into white; the scene and the exposure it read are still there at the swap, so how
++// far each pixel went above that is worked out again (hdr.hlsl) and the frame raised by it.
++
++// A draw with one of the title's two shaders (regpu::SetHdrShaders): keeps what it samples. Its bindings
++// are made, so the textures are current. (Draw workers: under the mutex.)
++void NoteHdrDraw(uint64_t ps)
++{
++    const bool toneMap = ps == g_hdrToneMap.load(std::memory_order_relaxed);
++    const TextureFetch fetch = ReadTextureFetch(0);
++    // The full 3D view only, drawn with colour: the title also tone maps a small copy, and draws once more
++    // with the colour masked off; the copy shader draws other images too.
++    if ((gpureg::Get(RB_COLOR_MASK) & 7) != 7 || fetch.Type() != 2 || fetch.Dimension() != 1 || fetch.Width() < 900 || fetch.Width() > kWidth)
++        return;
++    auto image = [](const TextureFetch& t, HdrSources::Image& out, DXGI_FORMAT want) {
++        const ResolvedTexture* r = ResolvedFor(t);
++        DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
++        bool native = false;
++        ID3D12Resource* texture = r && r->width && r->height ? GetTexture(t, format, native) : nullptr;
++        if (!texture || format != want)
++            return false;
++        out.resource = texture;
++        // (A mip chain is cropped to the declared image already.)
++        const bool chain = texture->GetDesc().MipLevels > 1;
++        out.share[0] = chain ? 1.0f : std::min(1.0f, float(t.Width()) / float(r->width));
++        out.share[1] = chain ? 1.0f : std::min(1.0f, float(t.Height()) / float(r->height));
++        out.scale = std::exp2(float(t.ExpAdjust()));
++        out.swizzle = t.Swizzle();
++        if (r->swapped)
++            for (uint32_t c = 0; c < 4; c++)
++                if (const uint32_t sel = (out.swizzle >> (3 * c)) & 7; sel == 0 || sel == 2)
++                    out.swizzle ^= (sel ^ (2 - sel)) << (3 * c);
++        return true;
++    };
++    std::lock_guard lock(g_hdrMutex);
++    if (toneMap)
++    {
++        // Pixel shader constants follow the 256 of the vertex shader.
++        const auto constant = [](uint32_t i) { return RegFloat(gpureg::AluConstants + (256 + i) * 4); };
++        const TextureFetch level = ReadTextureFetch(1);
++        if (!image(fetch, g_hdr.scene, DXGI_FORMAT_R16G16B16A16_FLOAT) || !image(level, g_hdr.exposure, DXGI_FORMAT_R16G16B16A16_FLOAT))
++            return;
++        g_hdr.exposureFactor = constant(0);
++        g_hdr.exposureMip = constant(1);
++        g_hdr.averageLog = constant(255);
++        g_hdr.width = fetch.Width();
++        g_hdr.height = fetch.Height();
++        // Without the chain's one-texel level there is no exposure to go by.
++        const UINT mips = g_hdr.exposure.resource->GetDesc().MipLevels;
++        g_hdr.toneMapFrame = g_hdr.exposureMip >= 0 && g_hdr.exposureMip < float(mips) ? g_r.frame : ~0ull;
++    }
++    else if (g_hdr.toneMapFrame == g_r.frame && fetch.Width() == g_hdr.width && fetch.Height() == g_hdr.height &&
++             (gpureg::Get(RB_SURFACE_INFO) & 0x3FFF) == kWidth && image(fetch, g_hdr.picture, DXGI_FORMAT_R8G8B8A8_UNORM))
++        g_hdr.copyFrame = g_r.frame;
++}
++
++bool InitHdr()
++{
++    if (g_hdrTried)
++        return g_hdrPipeline != nullptr;
++    g_hdrTried = true;
++    D3D12_DESCRIPTOR_RANGE range[2]{};
++    range[0].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
++    range[0].NumDescriptors = 5;
++    range[1].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_UAV;
++    range[1].NumDescriptors = 1;
++    range[1].OffsetInDescriptorsFromTableStart = 5;
++    D3D12_ROOT_PARAMETER params[2]{};
++    params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
++    params[0].Constants.Num32BitValues = sizeof(HdrConstants) / 4;
++    params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
++    params[1].DescriptorTable.NumDescriptorRanges = 2;
++    params[1].DescriptorTable.pDescriptorRanges = range;
++    D3D12_STATIC_SAMPLER_DESC sampler{};
++    sampler.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
++    sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
++    sampler.MaxLOD = D3D12_FLOAT32_MAX;
++    sampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
++    D3D12_ROOT_SIGNATURE_DESC rs{};
++    rs.NumParameters = 2;
++    rs.pParameters = params;
++    rs.NumStaticSamplers = 1;
++    rs.pStaticSamplers = &sampler;
++    ComPtr<ID3DBlob> blob, error;
++    if (FAILED(D3D12SerializeRootSignature(&rs, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &error)) ||
++        FAILED(g_r.device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&g_hdrRoot))))
++    {
++        Log("hdr: root signature failed: %s", error ? static_cast<const char*>(error->GetBufferPointer()) : "?");
++        return false;
++    }
++    D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};
++    pd.pRootSignature = g_hdrRoot.Get();
++    pd.CS = { kHdrMain, sizeof(kHdrMain) };
++    if (FAILED(g_r.device->CreateComputePipelineState(&pd, IID_PPV_ARGS(&g_hdrPipeline))))
++    {
++        Log("hdr: the pipeline failed");
++        return false;
++    }
++    return true;
++}
++
++// The HDR10 image of the frame, in COPY_SOURCE (FinishHdrFrame puts it back), or null. `shown` is the frame
++// as an 8-bit output would show it, `front` the front buffer it came from; both are in COPY_SOURCE.
++ID3D12Resource* HdrFrontBuffer(ID3D12Resource* shown, ID3D12Resource* front)
++{
++    FrameResources& f = Frame();
++    if (!InitHdr() || f.descriptorsUsed + 6 > kDescriptorsPerFrame)
++        return nullptr;
++    const D3D12_RESOURCE_DESC desc = shown->GetDesc();
++    const D3D12_RESOURCE_STATES kRead = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
++    if (!g_hdrOut || g_hdrOut->GetDesc().Width != desc.Width || g_hdrOut->GetDesc().Height != desc.Height)
++    {
++        D3D12_RESOURCE_DESC td = desc;
++        td.MipLevels = 1;
++        td.Format = DXGI_FORMAT_R10G10B10A2_UNORM;
++        td.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
++        RetireTexture(std::move(g_hdrOut));
++        g_hdrOut = CreateTexture(td, kRead, "hdr10");
++    }
++    std::lock_guard lock(g_hdrMutex);
++    const bool boost = g_hdr.toneMapFrame == g_r.frame && g_hdr.copyFrame == g_r.frame && g_hdrSettings.strength > 0;
++    HdrConstants c{};
++    c.size[0] = uint32_t(desc.Width);
++    c.size[1] = desc.Height;
++    c.boost = boost;
++    memcpy(c.pictureShare, g_hdr.picture.share, sizeof(c.pictureShare));
++    memcpy(c.sceneShare, g_hdr.scene.share, sizeof(c.sceneShare));
++    c.sceneSwizzle = g_hdr.scene.swizzle;
++    c.pictureSwizzle = g_hdr.picture.swizzle;
++    c.exposureSwizzle = g_hdr.exposure.swizzle;
++    c.exposureMip = g_hdr.exposureMip;
++    c.sceneScale = g_hdr.scene.scale;
++    c.exposureScale = g_hdr.exposure.scale;
++    c.exposureFactor = g_hdr.exposureFactor;
++    c.averageLog = g_hdr.averageLog;
++    float white, peak;
++    HdrLevels(g_hdrSettings, white, peak);
++    c.whiteNits = white;
++    c.peakRatio = peak / white;
++    c.start = g_hdrSettings.start;
++    c.strength = g_hdrSettings.strength;
++    static int lastBoost = -1;
++    static int logs = 0;
++    if (lastBoost != int(boost) && logs < 40)
++    {
++        logs++;
++        lastBoost = boost;
++        Log("hdr: frame %llu %s (white %.0f nits, peak %.0f, exposure factor %g)", (unsigned long long)g_r.frame,
++            boost ? "with highlights from the 3D scene" : "without a 3D scene", white, peak, c.exposureFactor);
++    }
++
++    const UINT slots = f.descriptorBase + f.descriptorsUsed;
++    f.descriptorsUsed += 6;
++    ID3D12Resource* sources[5] = { shown, front, boost ? g_hdr.picture.resource.Get() : nullptr, boost ? g_hdr.scene.resource.Get() : nullptr,
++        boost ? g_hdr.exposure.resource.Get() : nullptr };
++    for (UINT i = 0; i < 5; i++)
++    {
++        D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
++        srv.Format = i < 3 ? DXGI_FORMAT_R8G8B8A8_UNORM : DXGI_FORMAT_R16G16B16A16_FLOAT;
++        srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
++        srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
++        srv.Texture2D.MipLevels = sources[i] ? UINT(-1) : 1;
++        g_r.device->CreateShaderResourceView(sources[i], &srv, Cpu(g_r.srvHeap.Get(), slots + i, g_r.srvStride));
++    }
++    D3D12_UNORDERED_ACCESS_VIEW_DESC uav{};
++    uav.Format = DXGI_FORMAT_R10G10B10A2_UNORM;
++    uav.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
++    g_r.device->CreateUnorderedAccessView(g_hdrOut.Get(), nullptr, &uav, Cpu(g_r.srvHeap.Get(), slots + 5, g_r.srvStride));
++
++    D3D12_RESOURCE_BARRIER b[3]{};
++    UINT n = 0;
++    const auto transition = [&](ID3D12Resource* r, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after) {
++        b[n].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
++        b[n].Transition.pResource = r;
++        b[n].Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
++        b[n].Transition.StateBefore = before;
++        b[n++].Transition.StateAfter = after;
++    };
++    transition(g_hdrOut.Get(), kRead, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
++    transition(shown, D3D12_RESOURCE_STATE_COPY_SOURCE, kRead);
++    if (front != shown)
++        transition(front, D3D12_RESOURCE_STATE_COPY_SOURCE, kRead);
++    C().list->ResourceBarrier(n, b);
++    C().list->SetComputeRootSignature(g_hdrRoot.Get());
++    C().list->SetComputeRoot32BitConstants(0, sizeof(c) / 4, &c, 0);
++    C().list->SetPipelineState(g_hdrPipeline.Get());
++    C().list->SetComputeRootDescriptorTable(1, Gpu(g_r.srvHeap.Get(), slots, g_r.srvStride));
++    C().list->Dispatch(UINT((desc.Width + 7) / 8), (desc.Height + 7) / 8, 1);
++    for (UINT i = 0; i < n; i++)
++    {
++        b[i].Transition.StateBefore = b[i].Transition.StateAfter;
++        b[i].Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
++    }
++    C().list->ResourceBarrier(n, b);
++    g_drawState.Invalidate(); // the compute pipeline replaced the draw's
++    return g_hdrOut.Get();
++}
++
++// After the copy to the back buffer: the HDR10 image as HoldPresent expects a held frame.
++void FinishHdrFrame()
++{
++    D3D12_RESOURCE_BARRIER b{};
++    b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
++    b.Transition.pResource = g_hdrOut.Get();
++    b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
++    b.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_SOURCE;
++    b.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
++    C().list->ResourceBarrier(1, &b);
++}
++
+ // Upscales the resolved image at `base` (rendered at the scene scale) to the output size in
+ // place: the resolve keeps the small image among its spares and shows the upscaled one.
+ void UpscaleResolved(uint32_t base)
+@@ -7724,6 +8039,8 @@ struct Hold
+     uint8_t* uploadCpu = nullptr;
+     std::chrono::steady_clock::time_point lastPresent{};
+ } g_hold;
++void ReleaseHeldFrame() { g_hold.image.Reset(); }
++bool HasHeldFrame() { return g_hold.image != nullptr; }
+ 
+ void HoldPresent();
+ void SubmitLists(UINT n, ID3D12CommandList* const* lists);
+@@ -10581,6 +10898,9 @@ void DrawImpl(uint32_t initiator, uint32_t dmaBase, uint32_t dmaSize)
+         memo.samplesResolve = g_drawSamplesResolve;
+         g_drawSamplesResolve |= samplesBefore;
+     }
++    if (g_hdrWanted.load(std::memory_order_relaxed) && C().psHash &&
++        (C().psHash == g_hdrToneMap.load(std::memory_order_relaxed) || C().psHash == g_hdrCopy.load(std::memory_order_relaxed)))
++        NoteHdrDraw(C().psHash);
+     pc->info[2] = 0;
+     // Colour exponent bias (RB_COLOR_INFO bits 20-25, signed): the hardware scales the colour output by
+     // 2^bias before it is stored and blended, in every format; the 16_16 and 16_16_16_16 targets
+@@ -11835,7 +12155,13 @@ void RendererOnSwapImpl(uint64_t frameNumber, uint32_t frontBuffer)
+     if (fromResolve)
+         if (ID3D12Resource* enhanced = EnhanceFrontBuffer(shown))
+             shown = enhanced;
+-    const bool presenting = fromResolve && PresenterRecordCopy(C().list->Real(), shown, overlay, kOverlayW, kOverlayH);
++    ID3D12Resource* hdr = fromResolve && PresenterHdr() ? HdrFrontBuffer(shown, image) : nullptr;
++    const bool presenting = fromResolve && PresenterRecordCopy(C().list->Real(), hdr ? hdr : shown, overlay, kOverlayW, kOverlayH);
++    if (hdr)
++    {
++        FinishHdrFrame();
++        g_hold.image = g_hdrOut;
++    }
+     {
+         const uint64_t traceFrame = TraceFrame();
+         if (traceFrame && g_r.frame + 1 == traceFrame)
+diff --git a/src/platform/linux/presenter_linux.cpp b/src/platform/linux/presenter_linux.cpp
+index 478fa44..90b53a2 100644
+--- a/src/platform/linux/presenter_linux.cpp
++++ b/src/platform/linux/presenter_linux.cpp
+@@ -451,6 +451,11 @@ ID3D12CommandQueue* RenderQueue()
+     return g_queue.Get();
+ }
+ 
++// HDR10 output is for Windows so far.
++DisplayHdr PresenterDisplayHdr() { return {}; }
++bool PresenterSetHdr(bool on) { return !on; }
++bool PresenterHdr() { return false; }
++
+ // The back buffers to a new output size (the renderer's ApplyOutputSize, the host GPU idle).
+ void PresenterResize(uint32_t width, uint32_t height)
+ {
+diff --git a/src/render/presenter.cpp b/src/render/presenter.cpp
+index eb8c618..3920c6c 100644
+--- a/src/render/presenter.cpp
++++ b/src/render/presenter.cpp
+@@ -49,6 +49,7 @@ struct Presenter
+     ComPtr<ID3D12Resource> upload[kBuffers];
+     uint64_t presentedFrame = 0;
+     std::atomic<bool> ready{ false };
++    std::atomic<bool> hdr{ false }; // the back buffers are HDR10 (PresenterSetHdr)
+ };
+ 
+ Presenter g_p;
+@@ -385,17 +386,15 @@ bool PresenterHasFocus()
+     return !g_p.window || GetForegroundWindow() == g_p.window;
+ }
+ 
+-// The swap chain to a new output size (the renderer's ApplyOutputSize, the host GPU idle).
+-void PresenterResize(uint32_t width, uint32_t height)
++// The back buffers at a size and format; false leaves the swap chain without them.
++static bool MakeBackBuffers(uint32_t width, uint32_t height, DXGI_FORMAT format)
+ {
+-    if (!g_p.swapChain)
+-        return;
+     for (auto& b : g_p.backBuffers)
+         b.Reset();
+-    if (FAILED(g_p.swapChain->ResizeBuffers(kBuffers, width, height, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING)))
++    if (const HRESULT hr = g_p.swapChain->ResizeBuffers(kBuffers, width, height, format, DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING); FAILED(hr))
+     {
+-        Log("presenter: swap chain resize to %ux%u failed", width, height);
+-        return;
++        Log("presenter: swap chain resize to %ux%u (format %d) failed (%08lX)", width, height, int(format), hr);
++        return false;
+     }
+     for (UINT i = 0; i < kBuffers; i++)
+     {
+@@ -404,7 +403,135 @@ void PresenterResize(uint32_t width, uint32_t height)
+         h.ptr += SIZE_T(i) * g_p.rtvStride;
+         g_p.device->CreateRenderTargetView(g_p.backBuffers[i].Get(), nullptr, h);
+     }
+-    Log("presenter: swap chain %ux%u", width, height);
++    return true;
++}
++
++// The swap chain to a new output size (the renderer's ApplyOutputSize, the host GPU idle).
++void PresenterResize(uint32_t width, uint32_t height)
++{
++    if (g_p.swapChain && MakeBackBuffers(width, height, g_p.hdr ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM))
++        Log("presenter: swap chain %ux%u", width, height);
++}
++
++// ---- HDR10 output ----------------------------------------------------------------------
++namespace
++{
++std::mutex g_displayMutex;
++DisplayHdr g_display;
++
++// Windows' "SDR content brightness" for a display (by its GDI name, \\.\DISPLAY1), in nits; 0 unknown.
++float SdrWhiteNits(const wchar_t* gdiName)
++{
++    UINT32 paths = 0, modes = 0;
++    if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &paths, &modes) != ERROR_SUCCESS)
++        return 0;
++    std::vector<DISPLAYCONFIG_PATH_INFO> path(paths);
++    std::vector<DISPLAYCONFIG_MODE_INFO> mode(modes);
++    if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &paths, path.data(), &modes, mode.data(), nullptr) != ERROR_SUCCESS)
++        return 0;
++    for (UINT32 i = 0; i < paths; i++)
++    {
++        DISPLAYCONFIG_SOURCE_DEVICE_NAME source{};
++        source.header = { DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, sizeof(source), path[i].sourceInfo.adapterId, path[i].sourceInfo.id };
++        if (DisplayConfigGetDeviceInfo(&source.header) != ERROR_SUCCESS || wcscmp(source.viewGdiDeviceName, gdiName) != 0)
++            continue;
++        DISPLAYCONFIG_SDR_WHITE_LEVEL white{};
++        white.header = { DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL, sizeof(white), path[i].targetInfo.adapterId, path[i].targetInfo.id };
++        if (DisplayConfigGetDeviceInfo(&white.header) == ERROR_SUCCESS)
++            return float(white.SDRWhiteLevel) / 1000.0f * 80.0f;
++    }
++    return 0;
++}
++
++DisplayHdr QueryDisplay(ComPtr<IDXGIFactory1>& factory)
++{
++    DisplayHdr found;
++    const HMONITOR monitor = MonitorFromWindow(g_p.window, MONITOR_DEFAULTTONEAREST);
++    // (A factory keeps the displays it was made with: a new one once they have changed.)
++    if (!factory || !factory->IsCurrent())
++    {
++        factory.Reset();
++        if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))))
++            return found;
++    }
++    ComPtr<IDXGIAdapter1> adapter;
++    for (UINT a = 0; factory->EnumAdapters1(a, adapter.ReleaseAndGetAddressOf()) == S_OK; a++)
++    {
++        ComPtr<IDXGIOutput> output;
++        for (UINT o = 0; adapter->EnumOutputs(o, output.ReleaseAndGetAddressOf()) == S_OK; o++)
++        {
++            ComPtr<IDXGIOutput6> output6;
++            DXGI_OUTPUT_DESC1 desc{};
++            if (FAILED(output.As(&output6)) || FAILED(output6->GetDesc1(&desc)) || desc.Monitor != monitor)
++                continue;
++            found.on = desc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
++            found.peakNits = desc.MaxLuminance;
++            found.whiteNits = SdrWhiteNits(desc.DeviceName);
++            return found;
++        }
++    }
++    return found;
++}
++}
++
++DisplayHdr PresenterDisplayHdr()
++{
++    if (!g_p.ready)
++        return {};
++    static std::once_flag once;
++    std::call_once(once, [] {
++        std::thread([] {
++            SetThreadDescription(GetCurrentThread(), L"display HDR state");
++            ComPtr<IDXGIFactory1> factory;
++            bool first = true;
++            DisplayHdr last;
++            for (;;)
++            {
++                const DisplayHdr now = QueryDisplay(factory);
++                if (first || now.on != last.on || now.whiteNits != last.whiteNits || now.peakNits != last.peakNits)
++                    Log("presenter: the display is%s in HDR (SDR white %.0f nits, peak %.0f)", now.on ? "" : " not", now.whiteNits, now.peakNits);
++                first = false;
++                last = now;
++                {
++                    std::lock_guard lock(g_displayMutex);
++                    g_display = now;
++                }
++                Sleep(1000);
++            }
++        }).detach();
++    });
++    std::lock_guard lock(g_displayMutex);
++    return g_display;
++}
++
++bool PresenterHdr() { return g_p.hdr; }
++
++bool PresenterSetHdr(bool on)
++{
++    if (!g_p.ready || !g_p.swapChain)
++        return false;
++    DXGI_SWAP_CHAIN_DESC1 desc{};
++    g_p.swapChain->GetDesc1(&desc);
++    if (on)
++    {
++        const DXGI_COLOR_SPACE_TYPE hdr10 = DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
++        UINT support = 0;
++        if (MakeBackBuffers(desc.Width, desc.Height, DXGI_FORMAT_R10G10B10A2_UNORM) &&
++            SUCCEEDED(g_p.swapChain->CheckColorSpaceSupport(hdr10, &support)) && (support & DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT) &&
++            SUCCEEDED(g_p.swapChain->SetColorSpace1(hdr10)))
++        {
++            g_p.hdr = true;
++            Log("presenter: HDR10 output on");
++            return true;
++        }
++        Log("presenter: no HDR10 output here (colour space support %u)", support);
++    }
++    g_p.hdr = false;
++    if (!MakeBackBuffers(desc.Width, desc.Height, DXGI_FORMAT_R8G8B8A8_UNORM))
++        Fatal("presenter: the swap chain could not go back to 8 bits");
++    g_p.swapChain->SetColorSpace1(DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
++    Log("presenter: 8-bit output");
++    return !on;
+ }
+ 
+ void regpu::SetWindowSize(uint32_t width, uint32_t height)
+@@ -447,6 +574,16 @@ bool PresenterRecordCopy(ID3D12GraphicsCommandList* list, ID3D12Resource* src, I
+         return false;
+     const UINT i = g_p.swapChain->GetCurrentBackBufferIndex();
+     ID3D12Resource* backBuffer = g_p.backBuffers[i].Get();
++    // (An 8-bit image can't be copied into an HDR10 back buffer, nor the other way round.)
++    if (!backBuffer || src->GetDesc().Format != backBuffer->GetDesc().Format)
++    {
++        static std::atomic<int> logs{ 0 };
++        if (logs++ < 4)
++            Log("presenter: an image of format %d skipped, the back buffers are %s", int(src->GetDesc().Format), g_p.hdr ? "HDR10" : "8-bit");
++        return false;
++    }
++    if (g_p.hdr)
++        overlay = nullptr;
+     D3D12_RESOURCE_BARRIER b{};
+     b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+     b.Transition.pResource = backBuffer;
+diff --git a/src/render/presenter.h b/src/render/presenter.h
+index 31fcc86..f502019 100644
+--- a/src/render/presenter.h
++++ b/src/render/presenter.h
+@@ -33,5 +33,18 @@ bool PresenterRecordCopy(ID3D12GraphicsCommandList* list, ID3D12Resource* src, I
+ void PresenterPresent();
+ // The swap chain to a new output size (host GPU idle; renderer.cpp ApplyOutputSize).
+ void PresenterResize(uint32_t width, uint32_t height);
++// HDR10 output (renderer.cpp ApplyHdrMode). The display the window is on, looked up about once a second
++// from the first call on: in HDR now, its SDR white and peak brightness in nits (0: unknown).
++struct DisplayHdr
++{
++    bool on = false;
++    float whiteNits = 0, peakNits = 0;
++};
++DisplayHdr PresenterDisplayHdr();
++// The swap chain to HDR10 (R10G10B10A2, ST 2084, BT.2020) or back to 8 bits (host GPU idle). False when
++// it could not be; it is then in 8 bits.
++bool PresenterSetHdr(bool on);
++// Whether the back buffers are HDR10: PresenterRecordCopy then takes R10G10B10A2 images only, no overlay.
++bool PresenterHdr();
+ // Called by the renderer: the presenter stops drawing its own frames.
+ void PresenterUseRenderer();

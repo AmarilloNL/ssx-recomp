@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <format>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -55,6 +56,16 @@ REXCVAR_DEFINE_STRING(regpu_resolution, "screen", "GPU",
 REXCVAR_DEFINE_BOOL(regpu_enhanced_lighting, false, "GPU",
                     "ReGPU's enhanced lighting: a local-contrast pass on the frame (restart)")
     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
+REXCVAR_DEFINE_BOOL(regpu_hdr, false, "GPU",
+                    "ReGPU's HDR output, while the game's screen has HDR on in Windows; changes while the game runs");
+REXCVAR_DEFINE_INT32(regpu_hdr_white, 0, "GPU",
+                     "HDR overall brightness: normal white in nits (picture, HUD, menus); 0 follows Windows' SDR content brightness")
+    .range(0, 1000);
+REXCVAR_DEFINE_INT32(regpu_hdr_peak, 0, "GPU",
+                     "HDR peak brightness: the brightest highlights in nits; 0 is what the screen reports, at most five times white")
+    .range(0, 10000);
+REXCVAR_DEFINE_STRING(regpu_hdr_state, "", "GPU",
+                      "Set by ReGPU for the F1 menu: \"on WHITE PEAK\" (nits) while the picture goes out in HDR, else \"off\"");
 REXCVAR_DEFINE_INT32(anisotropic_override, 3, "GPU",
                      "Texture filtering: -1 the game's, 0 off, 1-5 1x-16x anisotropic")
     .range(-1, 5);
@@ -167,7 +178,23 @@ void PublishViewWide(uint32_t width, uint32_t height)
     rex::cvar::SetFlagByName("ssx_view_wide", std::to_string(std::max(1.0, double(width) * 9 / (double(height) * 16))));
 }
 
-// The F1 menu's resolution, frame rate and texture filtering, applied while the game runs.
+// The F1 menu's HDR rows, and what they come to now for its labels.
+void FollowHdr()
+{
+    regpu::HdrOutput hdr;
+    hdr.on = REXCVAR_GET(regpu_hdr);
+    hdr.whiteNits = float(REXCVAR_GET(regpu_hdr_white));
+    hdr.peakNits = float(REXCVAR_GET(regpu_hdr_peak));
+    regpu::SetHdr(hdr);
+    static std::string last;
+    const regpu::HdrState state = regpu::GetHdrState();
+    const std::string text = state.on ? std::format("on {:.0f} {:.0f}", state.whiteNits, state.peakNits) : "off";
+    if (text != last)
+        rex::cvar::SetFlagByName("regpu_hdr_state", text);
+    last = text;
+}
+
+// The F1 menu's resolution, frame rate, HDR and texture filtering, applied while the game runs.
 void FollowSettings()
 {
     static uint32_t lastFps = 0;
@@ -197,6 +224,7 @@ void FollowSettings()
         regpu::SetAnisotropy(aniso <= 0 ? aniso : 1 << (aniso - 1));
         lastAniso = aniso;
     }
+    FollowHdr();
 }
 
 // The window title shows the frame rate. Set from a thread of its own, as WM_SETTEXT waits for the
@@ -509,6 +537,8 @@ X_STATUS ReGpuGraphicsSystem::SetupGuestGpu(rex::runtime::FunctionDispatcher* di
     if (const char* q = std::getenv("SSX_REGPU_QUALITY"))
         config.quality = uint32_t(std::atoi(q));
     config.enhance = REXCVAR_GET(regpu_enhanced_lighting);
+    // SSX's tone map and its copy of the finished 3D view to the screen: HDR raises the highlights by them.
+    regpu::SetHdrShaders(0x74ACE05E15E0EFE8ull, 0xCB430DD1CFD2F804ull);
     config.vsync = Vsync();
     config.maxFps = TargetFps();
     config.windowTitle = L"SSX (ReGPU)";
