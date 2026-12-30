@@ -14,6 +14,7 @@
 #include <d3dcompiler.h>
 #include <wrl/client.h>
 
+#include <regpu/regpu.h>
 #include <rex/logging.h>
 #include <rex/ui/immediate_drawer.h>
 
@@ -150,7 +151,7 @@ private:
 };
 
 constexpr char kShader[] = R"(
-cbuffer C : register(b0) { float2 scale; float2 offset; uint pointSample; };
+cbuffer C : register(b0) { float2 scale; float2 offset; uint pointSample; float hdrWhite; };
 Texture2D t : register(t0);
 SamplerState linearSampler : register(s0);
 SamplerState pointSampler : register(s1);
@@ -159,7 +160,17 @@ struct P { float4 pos : SV_Position; float2 uv : TEXCOORD; float4 color : COLOR;
 P vs(V v) { P p; p.pos = float4(v.pos * scale + offset, 0, 1); p.uv = v.uv; p.color = v.color; return p; }
 float4 ps(P p) : SV_Target
 {
-    return p.color * (pointSample ? t.Sample(pointSampler, p.uv) : t.Sample(linearSampler, p.uv));
+    float4 c = p.color * (pointSample ? t.Sample(pointSampler, p.uv) : t.Sample(linearSampler, p.uv));
+    if (hdrWhite > 0)
+    {
+        // An HDR10 back buffer (ST 2084, BT.2020): the overlay at SDR white, in nits.
+        const float3 l = pow(saturate(c.rgb), 2.2) * hdrWhite / 10000;
+        const float3 w = float3(dot(l, float3(0.627404, 0.329283, 0.043313)), dot(l, float3(0.069097, 0.919540, 0.011362)),
+                                dot(l, float3(0.016391, 0.088013, 0.895595)));
+        const float3 y = pow(saturate(w), 0.1593017578125);
+        c.rgb = pow((0.8359375 + 18.8515625 * y) / (1 + 18.6875 * y), 78.84375);
+    }
+    return c;
 }
 )";
 
@@ -217,7 +228,7 @@ bool Init(ID3D12GraphicsCommandList* list, DXGI_FORMAT format)
         D3D12_DESCRIPTOR_RANGE range{ D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 0, 0 };
         D3D12_ROOT_PARAMETER params[2]{};
         params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-        params[0].Constants = { 0, 0, 5 };
+        params[0].Constants = { 0, 0, 6 };
         params[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
         params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
         params[1].DescriptorTable = { 1, &range };
@@ -443,6 +454,9 @@ void DrawOverlay(void* commandList, void* backBuffer, size_t rtv, uint32_t width
     // Coordinates are in the overlay's space (the window's logical size); the back buffer covers it.
     const float constants[4] = { 2.0f / frame->width, -2.0f / frame->height, -1.0f, 1.0f };
     list->SetGraphicsRoot32BitConstants(0, 4, constants, 0);
+    const regpu::HdrState hdr = regpu::GetHdrState();
+    const float hdrWhite = hdr.on ? hdr.whiteNits : 0.0f;
+    list->SetGraphicsRoot32BitConstants(0, 1, &hdrWhite, 5);
     const float sx = float(width) / frame->width, sy = float(height) / frame->height;
     int32_t lastSrv = -2;
     uint32_t lastPoint = 2;

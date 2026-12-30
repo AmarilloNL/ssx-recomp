@@ -60,6 +60,7 @@ class SsxSettingsDialog : public rex::ui::ImGuiDialog {
   void DrawGraphicsTab();
   void DrawRendererRows();
   void DrawImageRows();
+  void DrawHdrRows();
   void DrawAudioTab();
   void DrawControlsTab();
   void DrawProfileTab();

@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <string>
@@ -741,11 +742,58 @@ void SsxSettingsDialog::DrawImageRows() {
     Row("Enhanced lighting", "Deeper light and shade in every part of the picture. A matter of taste: some bright "
         "scenes can look too bright. Applies after a restart.");
     Checkbox("##enhanced_lighting", "regpu_enhanced_lighting");
+#ifdef _WIN32
+    DrawHdrRows();
+#endif
   }
   Row("Texture filtering", "Sharper textures at steep angles.");
   Combo("##aniso", "anisotropic_override", kAniso, std::size(kAniso));
+#ifndef SSX_TITLE_UPDATE
+  Row("Level of detail", "Higher keeps detailed objects farther away, and shows small ones sooner. Heavier on the PC.");
+  int lod = std::atoi(rex::cvar::GetFlagByName("ssx_lod_scale").c_str());
+  if (ImGui::SliderInt("##lod", &lod, 100, 300, "%d%%", ImGuiSliderFlags_NoInput)) {
+    Set("ssx_lod_scale", std::to_string(lod));
+  }
+  Row("Draw distance", "How far out the mountain is drawn in full detail. Heavier on the PC.");
+  int distance = std::atoi(rex::cvar::GetFlagByName("ssx_draw_distance").c_str());
+  if (ImGui::SliderInt("##draw_distance", &distance, 100, 200, "%d%%", ImGuiSliderFlags_NoInput)) {
+    Set("ssx_draw_distance", std::to_string(distance));
+  }
+#endif
   Row("3D render size", "High is the sharpest size the game's renderer supports without glitches.");
   Combo("##render", "ssx_render_resolution", kRenderSizes, std::size(kRenderSizes));
+}
+
+// HDR output (ReGPU), applied at once: overall and peak brightness in nits, 0 for automatic.
+void SsxSettingsDialog::DrawHdrRows() {
+  const bool on = rex::cvar::GetFlagByName("regpu_hdr") == "true";
+  // "on WHITE PEAK" while the picture goes out in HDR (regpu-plugin, FollowHdr), else "off".
+  int white = 0, peak = 0;
+  const bool active = std::sscanf(rex::cvar::GetFlagByName("regpu_hdr_state").c_str(), "on %d %d", &white, &peak) == 2;
+  Row("HDR", on && !active ? "Not available now: switch on HDR for this screen in Windows' display settings."
+                           : "Brighter sun, glare and highlights on HDR screens. Switch off RTX HDR and Auto HDR.");
+  Checkbox("##hdr", "regpu_hdr");
+  if (!on) return;
+  // A slider in steps; its left end is automatic, with the value that comes to.
+  const auto nits = [this](const char* id, const char* cvar, int step, int low, int high, int automatic) {
+    int value = std::atoi(rex::cvar::GetFlagByName(cvar).c_str());
+    const int before = value;
+    char label[48];
+    if (value > 0)
+      std::snprintf(label, sizeof(label), "%d nits", value);
+    else if (automatic > 0)
+      std::snprintf(label, sizeof(label), "Auto (%d nits)", automatic);
+    else
+      std::snprintf(label, sizeof(label), "Auto");
+    if (ImGui::SliderInt(id, &value, 0, high, label, ImGuiSliderFlags_NoInput)) {
+      value = value < low ? 0 : (value + step / 2) / step * step;
+      if (value != before) Set(cvar, std::to_string(value));
+    }
+  };
+  Row("Overall brightness", "How bright normal white is: the whole picture, HUD and menus. Auto follows Windows.");
+  nits("##hdr_white", "regpu_hdr_white", 10, 80, 500, active ? white : 0);
+  Row("Peak brightness", "How bright the sun and the strongest highlights get. Auto follows your screen.");
+  nits("##hdr_peak", "regpu_hdr_peak", 50, 200, 2000, active ? peak : 0);
 }
 
 // Shown when 3x is picked.

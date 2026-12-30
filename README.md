@@ -55,6 +55,9 @@ graphics run on Direct3D 12, and on Linux through Vulkan.
 | 🖥️ **Up to 4K** | draws at your screen's resolution, from 720p to 4K | F1 → Graphics |
 | ↔️ **Ultrawide** | 21:9 and 32:9 screens see more of the mountain at the sides; the HUD and menus stay 16:9 in the middle (ReGPU) | F1 → Graphics |
 | 💡 **Enhanced lighting** | deeper light and shade in every part of the picture, off by default: a matter of taste, some bright scenes can look too bright (ReGPU) | F1 → Graphics |
+| 🌞 **HDR** | a brighter sun and highlights on HDR screens, with overall and peak brightness, off by default (ReGPU, Windows) | F1 → Graphics |
+| 🌲 **Level of detail** | objects stay detailed up to three times as far away (100 to 300%), for the game without the title update | F1 → Graphics |
+| 🏔️ **Draw distance** | the detailed mountain reaches up to twice as far (100 to 200%), a small difference; for the game without the title update | F1 → Graphics |
 | 🧊 **Far less stutter** | prepares the game's shaders on the first start | automatic |
 | ⌨️ **Keyboard & controller** | key rebinding, vibration and deadzone | F1 → Controls |
 | 🎮 **PlayStation button icons** | the PS3 release's button icons in the menus (✕ ○ □ △), from your own disc | F1 → Controls |
@@ -251,7 +254,7 @@ ReGPU is the default renderer. Switch in **F1 → Graphics → Renderer**, then 
 | **What it is** | [ReGPU](https://github.com/zer0ducksgiven/ReGPU), a lean Direct3D 12 renderer for recompiled Xbox 360 games | the ReXGlue SDK's emulation of the Xbox 360's graphics chip |
 | **Resolution** | your screen's, from 720p to 4K and ultrawide (21:9, 32:9), changed while you play | 1200×640 at 1×, 2× or 3× |
 | **Speed** (RTX 4080 SUPER) | about 200 fps at 1440p, 110 at 4K | about 140 fps at 2×, [3× locked to 60](#frame-rate-lock) |
-| **Image options** | Enhanced lighting | AMD FSR 1, CAS, FXAA |
+| **Image options** | HDR (Windows), Enhanced lighting | AMD FSR 1, CAS, FXAA |
 | **Linux** | yes | 1× only |
 
 - **Frame rate:** **F1 → Display → Frame rate**: 30 to 300, or match your monitor.
