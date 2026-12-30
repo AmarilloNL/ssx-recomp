@@ -254,6 +254,12 @@
 #define SSX_FN_CAMERA_SET_LENS_IMP SSX_GUEST(__imp__sub_82EE9EE0, __imp__sub_82EC5068)
 #define SSX_FN_CAMERA_SET_LENS_ALT SSX_GUEST(sub_82EE9F00, sub_82EC5088)
 #define SSX_FN_CAMERA_SET_LENS_ALT_IMP SSX_GUEST(__imp__sub_82EE9F00, __imp__sub_82EC5088)
+// Copies one of the frame's views into the culling (r3 the culling, r4 the view: 0 the camera, 1-3 the
+// shadow cascades; ssx_lod.cpp). Disc release only: not matched in the title update yet.
+#ifndef SSX_TITLE_UPDATE
+#define SSX_FN_CULL_SET_VIEW sub_82D45FE8
+#define SSX_FN_CULL_SET_VIEW_IMP __imp__sub_82D45FE8
+#endif
 // The script globals' read check: raises "attempt to read undefined global variable" for a name that
 // was never defined. (r3 = the script state; arg 2 = the name.) Its string reader (lua_tolstring).
 #define SSX_FN_LUA_UNDEFINED_GLOBAL SSX_GUEST(sub_83442848, sub_8341EC58)

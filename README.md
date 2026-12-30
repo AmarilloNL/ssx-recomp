@@ -56,6 +56,7 @@ graphics run on Direct3D 12, and on Linux through Vulkan.
 | ↔️ **Ultrawide** | 21:9 and 32:9 screens see more of the mountain at the sides; the HUD and menus stay 16:9 in the middle (ReGPU) | F1 → Graphics |
 | 💡 **Enhanced lighting** | deeper light and shade in every part of the picture, off by default: a matter of taste, some bright scenes can look too bright (ReGPU) | F1 → Graphics |
 | 🌞 **HDR** | a brighter sun and highlights on HDR screens, with overall and peak brightness, off by default (ReGPU, Windows) | F1 → Graphics |
+| 🌲 **Level of detail** | objects stay detailed up to twice as far away (100 to 200%), for the game without the title update | F1 → Graphics |
 | 🧊 **Far less stutter** | prepares the game's shaders on the first start | automatic |
 | ⌨️ **Keyboard & controller** | key rebinding, vibration and deadzone | F1 → Controls |
 | 🎮 **PlayStation button icons** | the PS3 release's button icons in the menus (✕ ○ □ △), from your own disc | F1 → Controls |
