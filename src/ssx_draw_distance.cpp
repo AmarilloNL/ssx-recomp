@@ -6,12 +6,8 @@
 // Here the three distances move together, so the stand-in still fills whatever isn't streamed. The
 // line keeps its 5, which other code shares, and gets another slope: at N metres it is -5 / N.
 // The stand-in's start and the number of terrain pieces streamed at once stay the game's own.
-//
-// Disc release only: the title update's addresses aren't known yet.
 #include "generated/default/ssx_pch.h"
 #include "ssx_guest.h"
-
-#ifndef SSX_TITLE_UPDATE
 
 #include <algorithm>
 #include <atomic>
@@ -100,5 +96,3 @@ REX_HOOK_RAW(SSX_FN_TERRAIN_COLLECT) {
   if (percent != applied) Apply(percent);
   SSX_FN_TERRAIN_COLLECT_IMP(ctx, base);
 }
-
-#endif  // !SSX_TITLE_UPDATE

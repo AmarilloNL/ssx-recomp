@@ -255,21 +255,17 @@
 #define SSX_FN_CAMERA_SET_LENS_ALT SSX_GUEST(sub_82EE9F00, sub_82EC5088)
 #define SSX_FN_CAMERA_SET_LENS_ALT_IMP SSX_GUEST(__imp__sub_82EE9F00, __imp__sub_82EC5088)
 // Copies one of the frame's views into the culling (r3 the culling, r4 the view: 0 the camera, 1-3 the
-// shadow cascades; ssx_lod.cpp). Disc release only: not matched in the title update yet.
-#ifndef SSX_TITLE_UPDATE
-#define SSX_FN_CULL_SET_VIEW sub_82D45FE8
-#define SSX_FN_CULL_SET_VIEW_IMP __imp__sub_82D45FE8
-#endif
+// shadow cascades; ssx_lod.cpp).
+#define SSX_FN_CULL_SET_VIEW SSX_GUEST(sub_82D45FE8, sub_82D214B0)
+#define SSX_FN_CULL_SET_VIEW_IMP SSX_GUEST(__imp__sub_82D45FE8, __imp__sub_82D214B0)
 // The detailed terrain (ssx_draw_distance.cpp): picks the pieces to draw for a view; how far it is drawn
 // and streamed (floats, metres); and the slope of the line by which the simple terrain behind it stops
-// being pushed back. Disc release only: not matched in the title update yet.
-#ifndef SSX_TITLE_UPDATE
-#define SSX_FN_TERRAIN_COLLECT sub_829BD4F0
-#define SSX_FN_TERRAIN_COLLECT_IMP __imp__sub_829BD4F0
-#define SSX_TERRAIN_DRAW_DISTANCE 0x8210FA7Cu
-#define SSX_TERRAIN_STREAM_DISTANCE 0x8210CE04u
-#define SSX_TERRAIN_FADE_SLOPE 0x8211206Cu
-#endif
+// being pushed back.
+#define SSX_FN_TERRAIN_COLLECT SSX_GUEST(sub_829BD4F0, sub_8298D4F0)
+#define SSX_FN_TERRAIN_COLLECT_IMP SSX_GUEST(__imp__sub_829BD4F0, __imp__sub_8298D4F0)
+#define SSX_TERRAIN_DRAW_DISTANCE SSX_GUEST(0x8210FA7Cu, 0x82116B24u)
+#define SSX_TERRAIN_STREAM_DISTANCE SSX_GUEST(0x8210CE04u, 0x82113EBCu)
+#define SSX_TERRAIN_FADE_SLOPE SSX_GUEST(0x8211206Cu, 0x8211910Cu)
 // The script globals' read check: raises "attempt to read undefined global variable" for a name that
 // was never defined. (r3 = the script state; arg 2 = the name.) Its string reader (lua_tolstring).
 #define SSX_FN_LUA_UNDEFINED_GLOBAL SSX_GUEST(sub_83442848, sub_8341EC58)

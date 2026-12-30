@@ -6,12 +6,8 @@
 // aren't drawn. The field of view has its own place in the culling's copy of a view, apart from
 // the planes, and is only used for that size. So a narrower one there for view 0 makes objects
 // count as larger, and changes nothing about the picture's own view or the shadows' views.
-//
-// Disc release only: the title update's function isn't known yet.
 #include "generated/default/ssx_pch.h"
 #include "ssx_guest.h"
-
-#ifndef SSX_TITLE_UPDATE
 
 #include <algorithm>
 #include <bit>
@@ -47,5 +43,3 @@ REX_HOOK_RAW(SSX_FN_CULL_SET_VIEW) {
     }
   }
 }
-
-#endif  // !SSX_TITLE_UPDATE

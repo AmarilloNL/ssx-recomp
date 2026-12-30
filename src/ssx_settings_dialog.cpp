@@ -748,7 +748,6 @@ void SsxSettingsDialog::DrawImageRows() {
   }
   Row("Texture filtering", "Sharper textures at steep angles.");
   Combo("##aniso", "anisotropic_override", kAniso, std::size(kAniso));
-#ifndef SSX_TITLE_UPDATE
   Row("Level of detail", "Higher keeps detailed objects farther away, and shows small ones sooner. Heavier on the PC.");
   int lod = std::atoi(rex::cvar::GetFlagByName("ssx_lod_scale").c_str());
   if (ImGui::SliderInt("##lod", &lod, 100, 300, "%d%%", ImGuiSliderFlags_NoInput)) {
@@ -759,7 +758,6 @@ void SsxSettingsDialog::DrawImageRows() {
   if (ImGui::SliderInt("##draw_distance", &distance, 100, 200, "%d%%", ImGuiSliderFlags_NoInput)) {
     Set("ssx_draw_distance", std::to_string(distance));
   }
-#endif
   Row("3D render size", "High is the sharpest size the game's renderer supports without glitches.");
   Combo("##render", "ssx_render_resolution", kRenderSizes, std::size(kRenderSizes));
 }
