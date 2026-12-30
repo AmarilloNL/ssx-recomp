@@ -35,6 +35,7 @@ set(SSX_SOURCES
     src/ssx_cheats.cpp
     src/ssx_widescreen.cpp
     src/ssx_lod.cpp
+    src/ssx_draw_distance.cpp
     src/ssx_shaders.cpp
     src/ssx_input_lock.cpp
     src/ssx_dlc.cpp

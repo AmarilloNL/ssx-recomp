@@ -751,8 +751,13 @@ void SsxSettingsDialog::DrawImageRows() {
 #ifndef SSX_TITLE_UPDATE
   Row("Level of detail", "Higher keeps detailed objects farther away, and shows small ones sooner. Heavier on the PC.");
   int lod = std::atoi(rex::cvar::GetFlagByName("ssx_lod_scale").c_str());
-  if (ImGui::SliderInt("##lod", &lod, 100, 200, "%d%%", ImGuiSliderFlags_NoInput)) {
+  if (ImGui::SliderInt("##lod", &lod, 100, 300, "%d%%", ImGuiSliderFlags_NoInput)) {
     Set("ssx_lod_scale", std::to_string(lod));
+  }
+  Row("Draw distance", "How far out the mountain is drawn in full detail. Heavier on the PC.");
+  int distance = std::atoi(rex::cvar::GetFlagByName("ssx_draw_distance").c_str());
+  if (ImGui::SliderInt("##draw_distance", &distance, 100, 200, "%d%%", ImGuiSliderFlags_NoInput)) {
+    Set("ssx_draw_distance", std::to_string(distance));
   }
 #endif
   Row("3D render size", "High is the sharpest size the game's renderer supports without glitches.");

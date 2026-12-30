@@ -22,7 +22,7 @@
 #include <rex/hook.h>
 
 REXCVAR_DEFINE_INT32(ssx_lod_scale, 100, "SSX",
-                     "Level of detail in percent, 100-200: higher keeps detailed models farther out");
+                     "Level of detail in percent, 100-300: higher keeps detailed models farther out");
 
 namespace {
 constexpr uint32_t kViewSize = 480;
@@ -35,7 +35,7 @@ REX_HOOK_RAW(SSX_FN_CULL_SET_VIEW) {
   const uint32_t culling = ctx.r3.u32;
   const uint32_t view = ctx.r4.u32;
   SSX_FN_CULL_SET_VIEW_IMP(ctx, base);
-  const int percent = std::clamp(int(REXCVAR_GET(ssx_lod_scale)), 100, 200);
+  const int percent = std::clamp(int(REXCVAR_GET(ssx_lod_scale)), 100, 300);
   if (view != 0 || percent == 100) return;
   for (uint32_t fovs : kViewFovs) {
     for (uint32_t i = 0; i < 4; ++i) {
