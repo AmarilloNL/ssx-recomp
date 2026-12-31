@@ -1109,6 +1109,9 @@ void SsxSettingsDialog::DrawCheatsTab() {
         "Ride anywhere: the game doesn't push you back or rewind you when you leave the course. Fall into a "
         "pit and you keep falling, so rewind (LB) or restart.");
     Checkbox("##cheat_no_oob", "ssx_cheat_no_out_of_bounds");
+    Row("No whiteout", "Clear skies on the whiteout drops: the white fog lifts, the snowfall stays. Turning it off takes "
+        "effect at the next drop.");
+    Checkbox("##cheat_no_whiteout", "ssx_cheat_no_whiteout");
     Row("No reverse camera",
         "The avalanche drops use the normal camera behind you, instead of the one looking back up the "
         "mountain. Works straight away, also during a ride.");

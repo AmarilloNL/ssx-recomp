@@ -80,7 +80,7 @@ graphics run on Direct3D 12, and on Linux through Vulkan.
 
 | Group | Cheats |
 |---|---|
-| 🏂 **Riding** | Infinite boost · Tricky (Always Tricky, Always Super Tricky or Never) · Infinite rewinds · No rewinds · Slow motion · Never lose combo · Never lose multiplier · Ride uphill · No out-of-bounds · No reverse camera |
+| 🏂 **Riding** | Infinite boost · Tricky (Always Tricky, Always Super Tricky or Never) · Infinite rewinds · No rewinds · Slow motion · Never lose combo · Never lose multiplier · Ride uphill · No out-of-bounds · No whiteout · No reverse camera |
 | 💰 **Credits** | Everything is free · Give credits (+1,000,000) |
 | 🏆 **Riders** | On its own page, F1 → Riders: type a level or an amount of XP for any rider of your save, DLC riders too (only up, to the highest level; the title update's levels 11 to 15 open for free) |
 | 🎒 **Gear** | Infinite lift (wingsuits) · Infinite battery life (headlamps, pulse goggles) · Infinite durability (wingsuit, armour, ice axes) · Infinite tank size (oxygen tanks) · Infinite cold protection (solar panels) · Max gear stats |

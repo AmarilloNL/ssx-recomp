@@ -253,6 +253,10 @@
 // BLN_DeadByDeathPlane at [r3+0x201F0]; "Try again", or a rewind).
 #define SSX_FN_RIDER_SCENE_VALUES SSX_GUEST(sub_82CF5188, sub_82CD06F8)
 #define SSX_FN_RIDER_SCENE_VALUES_IMP SSX_GUEST(__imp__sub_82CF5188, __imp__sub_82CD06F8)
+// The sky scattering's per-frame blend toward the drop's weather (r3 the scattering, f1 the frame time); see the
+// no whiteout cheat for its fields.
+#define SSX_FN_SCATTER_BLEND SSX_GUEST(sub_82FE5128, sub_82FBFE70)
+#define SSX_FN_SCATTER_BLEND_IMP SSX_GUEST(__imp__sub_82FE5128, __imp__sub_82FBFE70)
 // A view camera's lens is set (r3 the camera; f1 field of view, f2 aspect, f3 near, f4 far: stored at
 // [r3+4], [r3+8], [r3+12], [r3+16]); its projection and culling are built from them. The camera's size
 // update (from the screen's width and height) calls one or the other, by the camera's byte [r3+20].

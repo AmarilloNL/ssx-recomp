@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <mutex>
 #include <string>
@@ -54,6 +55,7 @@ REXCVAR_DEFINE_BOOL(ssx_cheat_glowing, false, "SSX", "Cheat: a glowing suit");
 REXCVAR_DEFINE_BOOL(ssx_cheat_ride_uphill, false, "SSX", "Cheat: no push back or slowdown riding back up the mountain");
 REXCVAR_DEFINE_BOOL(ssx_cheat_no_out_of_bounds, false, "SSX",
                     "Cheat: no death planes and no push back: ride anywhere, also where the game would rewind you");
+REXCVAR_DEFINE_BOOL(ssx_cheat_no_whiteout, false, "SSX", "Cheat: no whiteout fog: clear skies on the whiteout drops");
 REXCVAR_DEFINE_BOOL(ssx_cheat_no_reverse_camera, false, "SSX",
                     "Cheat: the avalanche drops use the normal camera behind the rider");
 REXCVAR_DEFINE_INT32(ssx_cheat_tricky, 0, "SSX",
@@ -719,4 +721,39 @@ void SsxCheatsTick(PPCContext& ctx, uint8_t* base) {
   ctx = saved;
   std::lock_guard lock(riders_mutex);
   riders_found = std::move(found);
+}
+
+// No whiteout (issue #50): the whiteout is the drop's sky scattering, not a script effect. The function blends the
+// scattering from the old weather to the new one and hands the result to the renderer; r3 holds start, now and end
+// of each value (the time so far at +428, of +432). The whiteout drops thicken three of them: the Mie (haze) strength
+// (+236..244, 0.08 against 0.003 on a clear drop), the Rayleigh (air) strength (+248..256, 1000 against 100) and the
+// second scattering multiplier (+276, +292, +308: 257 against 40). Capping them at the clear values lifts the fog
+// and keeps the snowfall. Only whiteout-thick haze counts: hazy drops that aren't whiteouts (0.008) stay as they are.
+REX_EXTERN(SSX_FN_SCATTER_BLEND_IMP);
+REX_HOOK_RAW(SSX_FN_SCATTER_BLEND) {
+  const uint32_t self = ctx.r3.u32;
+  if (REXCVAR_GET(ssx_cheat_no_whiteout)) {
+    struct Cap {
+      uint32_t start, stride;
+      float clear;
+    };
+    static constexpr Cap kCaps[] = {{236, 4, 0.003f}, {248, 4, 100.0f}, {276, 16, 40.0f}};
+    constexpr float kWhiteoutHaze = 0.02f;
+    bool whiteout = false;
+    for (uint32_t off = 236; off <= 244; off += 4) whiteout |= LoadFloat(base, self + off) > kWhiteoutHaze;
+    bool capped = false;
+    for (const Cap& cap : kCaps) {
+      for (uint32_t i = 0, off = cap.start; whiteout && i < 3; ++i, off += cap.stride) {
+        if (LoadFloat(base, self + off) > cap.clear) {
+          StoreFloat(base, self + off, FloatBits(cap.clear));
+          capped = true;
+        }
+      }
+    }
+    // A finished blend hands nothing on; rewind it to just before its end so the capped values reach the renderer.
+    const float length = LoadFloat(base, self + 432);
+    if (capped && LoadFloat(base, self + 428) >= length)
+      StoreFloat(base, self + 428, FloatBits(std::nextafter(length, -1.0f)));
+  }
+  SSX_FN_SCATTER_BLEND_IMP(ctx, base);
 }
