@@ -52,6 +52,8 @@ REXCVAR_DEFINE_BOOL(ssx_cheat_big_head, false, "SSX", "Cheat: a big head");
 REXCVAR_DEFINE_BOOL(ssx_cheat_big_hands, false, "SSX", "Cheat: big hands");
 REXCVAR_DEFINE_BOOL(ssx_cheat_glowing, false, "SSX", "Cheat: a glowing suit");
 REXCVAR_DEFINE_BOOL(ssx_cheat_ride_uphill, false, "SSX", "Cheat: no push back or slowdown riding back up the mountain");
+REXCVAR_DEFINE_BOOL(ssx_cheat_no_out_of_bounds, false, "SSX",
+                    "Cheat: no death planes and no push back: ride anywhere, also where the game would rewind you");
 REXCVAR_DEFINE_BOOL(ssx_cheat_no_reverse_camera, false, "SSX",
                     "Cheat: the avalanche drops use the normal camera behind the rider");
 REXCVAR_DEFINE_INT32(ssx_cheat_tricky, 0, "SSX",
@@ -470,11 +472,24 @@ REX_HOOK_RAW(SSX_FN_CURVE_EVAL) {
 // With the cheat on, that map is skipped, as when the game's own switch for it is on (stat 23,
 // BLN_ForceSpatialDataOutOfBoundsCorrectionOff; [rider+0x20380] points at it), turned on only for the
 // correction's own call. Corrections the game forces for its own reasons still happen.
+// No out-of-bounds (issue #50) skips the map too.
 REX_EXTERN(SSX_FN_OOB_CORRECTION_IMP);
 REX_HOOK_RAW(SSX_FN_OOB_CORRECTION) {
   ScopedSwitch off;
-  if (REXCVAR_GET(ssx_cheat_ride_uphill)) off.On(base, REX_LOAD_U32(ctx.r3.u32 + 0x20380));
+  if (REXCVAR_GET(ssx_cheat_ride_uphill) || REXCVAR_GET(ssx_cheat_no_out_of_bounds))
+    off.On(base, REX_LOAD_U32(ctx.r3.u32 + 0x20380));
   SSX_FN_OOB_CORRECTION_IMP(ctx, base);
+}
+
+// No out-of-bounds (issue #50): a rider past one of the drop's death planes isn't killed (and so not rewound or sent
+// to "Try again"): the death plane's trigger, which the rider takes over from the scene once a frame, is cleared
+// right after, before anything reads it. A rider who falls into a pit keeps falling until they rewind or restart.
+REX_EXTERN(SSX_FN_RIDER_SCENE_VALUES_IMP);
+REX_HOOK_RAW(SSX_FN_RIDER_SCENE_VALUES) {
+  const uint32_t rider = ctx.r3.u32;
+  SSX_FN_RIDER_SCENE_VALUES_IMP(ctx, base);
+  if (!REXCVAR_GET(ssx_cheat_no_out_of_bounds)) return;
+  if (const uint32_t trigger = REX_LOAD_U32(rider + 0x201F4)) REX_STORE_U8(trigger, 0);
 }
 
 // Ride uphill, the slope: the game keeps the lowest height the rider has ridden at, and once the rider is a few

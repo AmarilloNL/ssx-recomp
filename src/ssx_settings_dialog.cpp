@@ -1105,6 +1105,10 @@ void SsxSettingsDialog::DrawCheatsTab() {
         "Ride back up the mountain as far as you like, past the start or off the sides of the course, without "
         "the invisible push back or the slowdown.");
     Checkbox("##cheat_uphill", "ssx_cheat_ride_uphill");
+    Row("No out-of-bounds",
+        "Ride anywhere: the game doesn't push you back or rewind you when you leave the course. Fall into a "
+        "pit and you keep falling, so rewind (LB) or restart.");
+    Checkbox("##cheat_no_oob", "ssx_cheat_no_out_of_bounds");
     Row("No reverse camera",
         "The avalanche drops use the normal camera behind you, instead of the one looking back up the "
         "mountain. Works straight away, also during a ride.");

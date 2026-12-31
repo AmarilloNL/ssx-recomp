@@ -247,6 +247,12 @@
 // The rider counts as riding uphill, slowed down and with less boost, the higher they are above it.
 #define SSX_FN_LOWEST_GROUND SSX_GUEST(sub_82CF79A8, sub_82CD2FB8)
 #define SSX_FN_LOWEST_GROUND_IMP SSX_GUEST(__imp__sub_82CF79A8, __imp__sub_82CD2FB8)
+// The rider's per-frame copy of the scene's values into its own (rider r3), among them the death plane's: the
+// byte [r3+0x201F4] points at (stat 47, BLN_TriggerDeathByDeathPlane) is set while the rider is past one of the
+// drop's death planes (falling into a pit, for one), and the death follows from it (stat 100,
+// BLN_DeadByDeathPlane at [r3+0x201F0]; "Try again", or a rewind).
+#define SSX_FN_RIDER_SCENE_VALUES SSX_GUEST(sub_82CF5188, sub_82CD06F8)
+#define SSX_FN_RIDER_SCENE_VALUES_IMP SSX_GUEST(__imp__sub_82CF5188, __imp__sub_82CD06F8)
 // A view camera's lens is set (r3 the camera; f1 field of view, f2 aspect, f3 near, f4 far: stored at
 // [r3+4], [r3+8], [r3+12], [r3+16]); its projection and culling are built from them. The camera's size
 // update (from the screen's width and height) calls one or the other, by the camera's byte [r3+20].
