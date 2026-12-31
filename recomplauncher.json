@@ -118,6 +118,7 @@
         { "label": "165", "set": { "ssx_framerate": "165" } },
         { "label": "240", "set": { "ssx_framerate": "240" } },
         { "label": "300", "set": { "ssx_framerate": "300" } },
+        { "label": "360", "set": { "ssx_framerate": "360" } },
         { "label": "Match my screen", "set": { "ssx_framerate": "0" } }
       ],
       "defaults": { "ssx_framerate": "60" }

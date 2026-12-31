@@ -2,7 +2,7 @@
 
 # 🏂 SSX (2012) — Native PC Port
 
-**EA's SSX, running natively on Windows and Linux — up to 300 fps, up to 4K, no emulator.**
+**EA's SSX, running natively on Windows and Linux — up to 360 fps, up to 4K, no emulator.**
 
 <a href="https://recomplauncher.com/game/ssx-recomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="56"></picture></a>
 <a href="https://quiverlauncher.com/apps/ssx-ssx-2012-native-pc-port">
@@ -51,7 +51,7 @@ graphics run on Direct3D 12, and on Linux through Vulkan.
 | Feature | What it does | Where |
 |---|---|---|
 | 🌍 **Five languages** | English, French, German, Spanish or Italian | F1 → Display, or Language in `ssx-recomp.exe` |
-| ⚡ **Up to 300 fps** | 30 to 300 fps or your monitor's rate, at real-time game speed | F1 → Display |
+| ⚡ **Up to 360 fps** | 30 to 360 fps or your monitor's rate, at real-time game speed | F1 → Display |
 | 🖥️ **Up to 4K** | draws at your screen's resolution, from 720p to 4K | F1 → Graphics |
 | ↔️ **Ultrawide** | 21:9 and 32:9 screens see more of the mountain at the sides; the HUD and menus stay 16:9 in the middle (ReGPU) | F1 → Graphics |
 | 💡 **Enhanced lighting** | deeper light and shade in every part of the picture, off by default: a matter of taste, some bright scenes can look too bright (ReGPU) | F1 → Graphics |
@@ -257,7 +257,7 @@ ReGPU is the default renderer. Switch in **F1 → Graphics → Renderer**, then 
 | **Image options** | HDR (Windows), Enhanced lighting | AMD FSR 1, CAS, FXAA |
 | **Linux** | yes | 1× only |
 
-- **Frame rate:** **F1 → Display → Frame rate**: 30 to 300, or match your monitor.
+- **Frame rate:** **F1 → Display → Frame rate**: 30 to 360, or match your monitor.
 - **Fallback:** if ReGPU can't start, the game uses the standard renderer at the next start.
 - **Ultrawide:** with ReGPU, 21:9 and 32:9 screens get a wider view; the standard renderer draws 16:9 with bars.
 

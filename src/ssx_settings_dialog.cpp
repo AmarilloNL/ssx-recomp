@@ -70,7 +70,7 @@ ImU32 Col(const ImVec4& c, float alpha = 1.0f) { return ImGui::GetColorU32(ImVec
 const Choice kFramerates[] = {{"30 fps  (original)", "30"}, {"60 fps", "60"},   {"70 fps", "70"},
                               {"72 fps  (half of 144)", "72"}, {"90 fps", "90"}, {"120 fps", "120"},
                               {"144 fps", "144"},           {"165 fps", "165"}, {"240 fps", "240"},
-                              {"300 fps", "300"},           {"Match main display", "0"}};
+                              {"300 fps", "300"},           {"360 fps", "360"}, {"Match main display", "0"}};
 // 3x: only rates a fast GPU holds there (see DrawScaleWarning).
 const Choice kFramerates3x[] = {{"30 fps  (original)", "30"}, {"40 fps", "40"}, {"50 fps", "50"},
                                 {"55 fps", "55"},             {"60 fps", "60"}};

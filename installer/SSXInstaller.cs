@@ -1020,7 +1020,7 @@ class InstallerForm : Form {
     c.Wrap(Ui.Text("Built on your PC from your own disc: the Xbox 360 code is rebuilt to run directly on Windows, " +
                    "with no emulator.", Ui.Regular(10.5f), Ui.Dim), Ui.D(22));
     c.Add(Ui.Text("What you get", Ui.Semi(11.5f), Ui.Ink), Ui.D(28), Ui.D(4));
-    foreach (string item in new[] { "Up to 300 fps, or your monitor's refresh rate",
+    foreach (string item in new[] { "Up to 360 fps, or your monitor's refresh rate",
                                     "Drawn at your screen's resolution, up to 4K",
                                     "Settings in game: F1, or Back + Start on a controller",
                                     "Keyboard and controller, your DLC and your own music" }) {
