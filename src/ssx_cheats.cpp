@@ -723,36 +723,63 @@ void SsxCheatsTick(PPCContext& ctx, uint8_t* base) {
   riders_found = std::move(found);
 }
 
-// No whiteout (issue #50): the whiteout is the drop's sky scattering, not a script effect. The function blends the
-// scattering from the old weather to the new one and hands the result to the renderer; r3 holds start, now and end
-// of each value (the time so far at +428, of +432). The whiteout drops thicken three of them: the Mie (haze) strength
-// (+236..244, 0.08 against 0.003 on a clear drop), the Rayleigh (air) strength (+248..256, 1000 against 100) and the
-// second scattering multiplier (+276, +292, +308: 257 against 40). Capping them at the clear values lifts the fog
-// and keeps the snowfall. Only whiteout-thick haze counts: hazy drops that aren't whiteouts (0.008) stay as they are.
+// No whiteout (issue #50): the whiteout is the drop's sky scattering and fog, not a script effect. The function blends
+// the weather from the old values to the new ones and hands the result to the renderer; r3 holds start, now and end
+// of each value (the time so far at +428, of +432). A whiteout thickens the Mie (haze) strength (+236..244, 0.08
+// against 0.008 or less), the Rayleigh strength, the scattering multipliers, both terrain fog sets (+320, +368) and
+// the fog distance (+416..424, 450 against 1558). The cheat keeps the weather the drop had before the whiteout: it
+// remembers the last blend target without one and puts that in its place. Only whiteout-thick haze counts: hazy
+// drops that aren't whiteouts (0.02 at most) stay as they are.
+namespace {
+struct WeatherValue {
+  uint32_t start, stride;  // start, now and end follow each other, stride bytes wide (4: a float, 16: a vector)
+};
+constexpr WeatherValue kWeatherValues[] = {{128, 16}, {176, 16}, {224, 4}, {236, 4}, {248, 4},
+                                           {260, 4},  {272, 16}, {320, 16}, {368, 16}, {416, 4}};
+constexpr size_t kWeatherWords = 5 * 4 + 5;  // the end words of all values
+uint32_t clear_weather_of = 0;               // the blend clear_weather came from
+uint32_t clear_weather[kWeatherWords];
+}  // namespace
+
 REX_EXTERN(SSX_FN_SCATTER_BLEND_IMP);
 REX_HOOK_RAW(SSX_FN_SCATTER_BLEND) {
   const uint32_t self = ctx.r3.u32;
   if (REXCVAR_GET(ssx_cheat_no_whiteout)) {
-    struct Cap {
-      uint32_t start, stride;
-      float clear;
-    };
-    static constexpr Cap kCaps[] = {{236, 4, 0.003f}, {248, 4, 100.0f}, {276, 16, 40.0f}};
     constexpr float kWhiteoutHaze = 0.02f;
     bool whiteout = false;
     for (uint32_t off = 236; off <= 244; off += 4) whiteout |= LoadFloat(base, self + off) > kWhiteoutHaze;
-    bool capped = false;
-    for (const Cap& cap : kCaps) {
-      for (uint32_t i = 0, off = cap.start; whiteout && i < 3; ++i, off += cap.stride) {
-        if (LoadFloat(base, self + off) > cap.clear) {
-          StoreFloat(base, self + off, FloatBits(cap.clear));
-          capped = true;
+    bool changed = false;
+    if (!whiteout) {
+      size_t w = 0;
+      for (const WeatherValue& v : kWeatherValues)
+        for (uint32_t i = 0; i < v.stride; i += 4) clear_weather[w++] = REX_LOAD_U32(self + v.start + 2 * v.stride + i);
+      clear_weather_of = self;
+    } else if (clear_weather_of == self) {
+      size_t w = 0;
+      for (const WeatherValue& v : kWeatherValues) {
+        for (uint32_t i = 0; i < v.stride; i += 4, ++w)
+          for (uint32_t slot = 0; slot < 3; ++slot) REX_STORE_U32(self + v.start + slot * v.stride + i, clear_weather[w]);
+      }
+      changed = true;
+    } else {
+      // No clear weather seen on this blend yet: cap the sky values at a clear drop's.
+      struct Cap {
+        uint32_t start, stride;
+        float clear;
+      };
+      static constexpr Cap kCaps[] = {{236, 4, 0.003f}, {248, 4, 100.0f}, {276, 16, 40.0f}};
+      for (const Cap& cap : kCaps) {
+        for (uint32_t i = 0, off = cap.start; i < 3; ++i, off += cap.stride) {
+          if (LoadFloat(base, self + off) > cap.clear) {
+            StoreFloat(base, self + off, FloatBits(cap.clear));
+            changed = true;
+          }
         }
       }
     }
-    // A finished blend hands nothing on; rewind it to just before its end so the capped values reach the renderer.
+    // A finished blend hands nothing on; rewind it to just before its end so the new values reach the renderer.
     const float length = LoadFloat(base, self + 432);
-    if (capped && LoadFloat(base, self + 428) >= length)
+    if (changed && LoadFloat(base, self + 428) >= length)
       StoreFloat(base, self + 428, FloatBits(std::nextafter(length, -1.0f)));
   }
   SSX_FN_SCATTER_BLEND_IMP(ctx, base);
