@@ -257,6 +257,10 @@
 // no whiteout cheat for its fields.
 #define SSX_FN_SCATTER_BLEND SSX_GUEST(sub_82FE5128, sub_82FBFE70)
 #define SSX_FN_SCATTER_BLEND_IMP SSX_GUEST(__imp__sub_82FE5128, __imp__sub_82FBFE70)
+// Looks up an attribute of a database collection (r3 the result, r4 the collection, r5 the attribute's key); the
+// value's address is then at [r3+12]. The lighting presets are read through it when a drop loads.
+#define SSX_FN_ATTR_LOOKUP SSX_GUEST(sub_83140928, sub_8311D708)
+#define SSX_FN_ATTR_LOOKUP_IMP SSX_GUEST(__imp__sub_83140928, __imp__sub_8311D708)
 // A view camera's lens is set (r3 the camera; f1 field of view, f2 aspect, f3 near, f4 far: stored at
 // [r3+4], [r3+8], [r3+12], [r3+16]); its projection and culling are built from them. The camera's size
 // update (from the screen's width and height) calls one or the other, by the camera's byte [r3+20].

@@ -784,3 +784,47 @@ REX_HOOK_RAW(SSX_FN_SCATTER_BLEND) {
   }
   SSX_FN_SCATTER_BLEND_IMP(ctx, base);
 }
+
+// No whiteout, part two: the whiteout also switches the drop to its whiteout lighting presets (whiteout_lighting,
+// whiteout_pre_lighting), whose own fog ("fog_data": start, end, strength, most) covers everything from 60 m on in
+// full, so the near snow goes flat white. The presets are read when a drop loads; while the cheat is on, that fog
+// reads as the Aoraki drops' normal lighting fog instead (240..300 m, at most 0.2). A value changed this way goes
+// back the next time it is read with the cheat off (only if it still holds the cheat's numbers). Both take effect
+// on the next drop that loads.
+namespace {
+constexpr uint32_t kFogDataKey = 0x15675A0E;  // FNV-1 of "fog_data"
+constexpr float kWhiteoutFog[4] = {-10.0f, 60.0f, 1.0f, 1.0f};
+constexpr float kNormalFog[4] = {240.0f, 300.0f, 1.0f, 0.2f};
+std::mutex fog_mutex;
+std::vector<uint32_t> fog_changed;  // values the cheat changed
+
+bool FogIs(uint8_t* base, uint32_t value, const float (&fog)[4]) {
+  for (uint32_t i = 0; i < 4; ++i)
+    if (LoadFloat(base, value + i * 4) != fog[i]) return false;
+  return true;
+}
+void FogSet(uint8_t* base, uint32_t value, const float (&fog)[4]) {
+  for (uint32_t i = 0; i < 4; ++i) StoreFloat(base, value + i * 4, FloatBits(fog[i]));
+}
+}  // namespace
+
+REX_EXTERN(SSX_FN_ATTR_LOOKUP_IMP);
+REX_HOOK_RAW(SSX_FN_ATTR_LOOKUP) {
+  const uint32_t result = ctx.r3.u32;
+  const uint32_t key = REX_LOAD_U32(ctx.r5.u32);
+  SSX_FN_ATTR_LOOKUP_IMP(ctx, base);
+  if (key != kFogDataKey) return;
+  const uint32_t value = REX_LOAD_U32(result + 12);
+  if (!value) return;
+  std::lock_guard lock(fog_mutex);
+  const auto changed = std::find(fog_changed.begin(), fog_changed.end(), value);
+  if (REXCVAR_GET(ssx_cheat_no_whiteout)) {
+    if (FogIs(base, value, kWhiteoutFog)) {
+      FogSet(base, value, kNormalFog);
+      if (changed == fog_changed.end()) fog_changed.push_back(value);
+    }
+  } else if (changed != fog_changed.end()) {
+    if (FogIs(base, value, kNormalFog)) FogSet(base, value, kWhiteoutFog);
+    fog_changed.erase(changed);
+  }
+}
